@@ -14,7 +14,9 @@ export type JavdbAutomationConfig = {
   cracked_only: boolean
   subtitle_only: boolean
   excluded_tags: string
+  included_tags: string
   minimum_rating: number
+  included_tag_minimum_rating: number
   minimum_review_count: number
   limit_per_ranking: number
   schedule_time: string
@@ -163,7 +165,9 @@ export type UpdateJavdbAutomationConfigPayload = {
   cracked_only: boolean
   subtitle_only: boolean
   excluded_tags: string
+  included_tags: string
   minimum_rating: number
+  included_tag_minimum_rating: number
   minimum_review_count: number
   limit_per_ranking: number
   schedule_time: string

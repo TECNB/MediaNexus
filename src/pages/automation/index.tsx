@@ -155,7 +155,9 @@ function getConfigForm(config: JavdbAutomationConfig): UpdateJavdbAutomationConf
     cracked_only: config.cracked_only,
     subtitle_only: config.subtitle_only,
     excluded_tags: config.excluded_tags ?? '熟女',
+    included_tags: config.included_tags ?? '多P,滥交,淫乱真实',
     minimum_rating: config.minimum_rating ?? 4.5,
+    included_tag_minimum_rating: config.included_tag_minimum_rating ?? 4,
     minimum_review_count: config.minimum_review_count ?? 100,
     limit_per_ranking: config.limit_per_ranking ?? 60,
     schedule_time: config.schedule_time,
@@ -906,6 +908,38 @@ export function AutomationPage() {
                       className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-slate-300 focus:ring-2 focus:ring-slate-200/70"
                     />
                     <span className="text-xs font-normal text-slate-400">低于此评分或没有评分的影片会被排除。</span>
+                  </label>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="space-y-2 text-sm font-medium text-slate-700">
+                    <span>包含标签（逗号分隔）</span>
+                    <input
+                      type="text"
+                      value={configForm.included_tags}
+                      onChange={(event) => {
+                        const value = event.currentTarget.value
+                        setConfigForm((current) => current ? { ...current, included_tags: value } : current)
+                      }}
+                      placeholder="多P,滥交,淫乱真实"
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-slate-300 focus:ring-2 focus:ring-slate-200/70"
+                    />
+                    <span className="text-xs font-normal text-slate-400">命中任一标签时，用下面的最低评分代替全局最低评分。排除标签仍然优先。</span>
+                  </label>
+                  <label className="space-y-2 text-sm font-medium text-slate-700">
+                    <span>包含标签最低评分（0-5）</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={5}
+                      step={0.1}
+                      value={configForm.included_tag_minimum_rating}
+                      onChange={(event) => {
+                        const value = Number(event.currentTarget.value)
+                        setConfigForm((current) => current ? { ...current, included_tag_minimum_rating: value } : current)
+                      }}
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-slate-300 focus:ring-2 focus:ring-slate-200/70"
+                    />
+                    <span className="text-xs font-normal text-slate-400">默认 4。低于此分或没有评分，即使命中包含标签也不会入库。</span>
                   </label>
                 </div>
                 <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-sm font-semibold text-slate-800">
