@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAutomationAccess } from '@/lib/automation-access'
 import { Button } from '@/components/ui/button'
 
-export function AutomationNavigation({ active }: { active: 'javdb' | 'telegram' | 'bgm' | 'douban' | 'wecom' | 'charts' }) {
+export function AutomationNavigation({ active }: { active: 'javdb' | 'telegram' | 'bgm' | 'douban' | 'wecom' | 'charts' | 'ltx' }) {
   const { visible } = useAutomationAccess()
   return (
     <nav className="flex flex-wrap gap-2" aria-label="自动化功能">
@@ -14,6 +14,7 @@ export function AutomationNavigation({ active }: { active: 'javdb' | 'telegram' 
         ['douban', '/automation/douban-wishlist', '豆瓣想看'],
         ['charts', '/automation/douban-charts', '榜单入库'],
         ['wecom', '/automation/wecom', '微信自动化'],
+        ['ltx', '/automation/ltx', 'LTX 替换'],
       ] as const).filter(([key]) => visible(key)).map(([key, path, label]) => key === active ? (
         <Button key={key} type="button" size="sm" aria-current="page">{label}</Button>
       ) : (
