@@ -207,3 +207,12 @@ test('file action diagnostics retain safe references and intent/result state', (
   assert.match(detail, /DONE/)
   assert.doesNotMatch(detail, /hidden-credential/)
 })
+
+test('diagnostic task IDs, request IDs and ordinary media paths remain usable after redaction', () => {
+  const id = 'cb5eb25b-b60b-46cc-b28e-b375df7609e3'
+  const path = '/pikpak-282b8752-5946-422a-8e52-d17a2be03fff/Media/Movie/Witness for the Prosecution (1957)'
+  const text = exportTaskLogs(id, [{ ...log(1, 'debug.pat.http', path, 'DEBUG', JSON.stringify({ request_id: id, source_path: path, endpoint: '/drive/v1/files/VP7lAPu9tYrV52EJMNkiKB_Ko2' })), task_id: id }], '2026-12-01T10:37:14Z')
+  assert.match(text, new RegExp(id))
+  assert.ok(text.includes(path))
+  assert.ok(text.includes('/drive/v1/files/VP7lAPu9tYrV52EJMNkiKB_Ko2'))
+})

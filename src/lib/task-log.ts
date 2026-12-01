@@ -104,7 +104,6 @@ export function sanitizeLogText(value: string): string {
     .replace(/(?:https?:\/\/|magnet:|ed2k:\/\/)[^\s<>"']*/gi, '[链接已脱敏]')
     .replace(/\?[^\s<>"']*/g, '[查询参数已脱敏]')
     .replace(/\bBearer\s+\S+/gi, '[认证信息已隐藏]')
-    .replace(/\b[A-Za-z0-9_+/.=-]{32,}\b/g, '[长标识已脱敏]')
 }
 
 const detailLabels: Record<string, string> = {
