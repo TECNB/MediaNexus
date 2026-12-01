@@ -25,6 +25,7 @@ const quarkCategoryOptions: Array<{
 }> = [
   { label: '电影', value: 'movie' },
   { label: '电视剧', value: 'tv' },
+  { label: '动漫', value: 'anime' },
   { label: '综艺', value: 'variety' },
 ]
 
@@ -57,7 +58,7 @@ export function CategorySwitch({
             aria-selected={isActive}
             onClick={() => onChange(option.value)}
             className={cn(
-              'min-w-[92px] rounded-[16px] px-5 py-2 text-sm font-medium text-center transition-colors',
+              'min-h-[44px] min-w-[72px] rounded-[16px] px-3 py-2 text-sm font-medium text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 sm:min-w-[92px] sm:px-5',
               isActive
                 ? 'bg-white text-slate-950 shadow-[0_6px_18px_rgba(15,23,42,0.08)]'
                 : 'text-slate-500 hover:text-slate-900',

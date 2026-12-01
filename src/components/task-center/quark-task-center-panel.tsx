@@ -39,6 +39,7 @@ const productCopy: Record<QuarkTaskCenterProductType, string> = {
   MOVIE: '电影',
   SERIES: '剧集',
   VARIETY: '综艺',
+  ANIME: '动漫',
 }
 
 const sourceCopy: Record<string, string> = {
@@ -91,7 +92,9 @@ function productTone(product: QuarkTaskCenterProductType) {
     ? 'bg-indigo-50 text-indigo-700'
     : product === 'VARIETY'
       ? 'bg-amber-50 text-amber-700'
-      : 'bg-cyan-50 text-cyan-700'
+      : product === 'ANIME'
+        ? 'bg-violet-50 text-violet-700'
+        : 'bg-cyan-50 text-cyan-700'
 }
 
 function QuarkTaskCard({ item, showCreator }: { item: QuarkTaskCenterItem; showCreator: boolean }) {
@@ -253,6 +256,7 @@ export function QuarkTaskCenterPanel({ showCreator = false }: { showCreator?: bo
               <option value="MOVIE">电影</option>
               <option value="SERIES">剧集</option>
               <option value="VARIETY">综艺</option>
+              <option value="ANIME">动漫</option>
             </SelectControl>
             <SelectControl value={sourceType} onChange={(event) => setSourceType(event.target.value as QuarkTaskCenterListParams['source_type'])} className="rounded-lg bg-white text-slate-700 shadow-none">
               <option value="ALL">全部来源</option>

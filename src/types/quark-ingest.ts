@@ -1,4 +1,4 @@
-export type QuarkIngestMediaType = 'movie' | 'series' | 'variety'
+export type QuarkIngestMediaType = 'movie' | 'series' | 'variety' | 'anime'
 
 export type CreateMovieQuarkIngestPayload = {
   share_url: string
@@ -50,7 +50,7 @@ export type QuarkMultiSourcePayload = {
 export type QuarkIngestTaskResult = {
   id: string
   status: 'PLANNED' | 'STARTED' | 'SCHEDULED' | 'PARTIAL' | 'FAILED'
-  media_type: 'MOVIE' | 'SERIES' | 'VARIETY'
+  media_type: 'MOVIE' | 'SERIES' | 'VARIETY' | 'ANIME'
   task_name: string
   save_path: string
   immediate_execution_started: boolean
@@ -95,7 +95,7 @@ export type QuarkIngestPreviewTask = {
 
 export type QuarkIngestPreview = {
   ready: boolean
-  media_type: 'MOVIE' | 'SERIES' | 'VARIETY'
+  media_type: 'MOVIE' | 'SERIES' | 'VARIETY' | 'ANIME'
   save_path: string
   planned_task_count: number
   video_count: number
@@ -179,7 +179,7 @@ export type QuarkSourcePlan = {
 export type QuarkMultiSourcePreview = {
   ready: boolean
   preview_id: string
-  media_type: 'SERIES' | 'VARIETY'
+  media_type: 'SERIES' | 'VARIETY' | 'ANIME'
   save_root: string
   root_source_candidate_id: string | null
   entries: QuarkSourceTreeNode[]
@@ -217,7 +217,7 @@ export type QuarkSourceTaskResult = {
 export type QuarkMultiSourceTaskResult = {
   id: string
   status: 'STARTED' | 'SCHEDULED' | 'PARTIAL' | 'FAILED' | string
-  media_type: 'SERIES' | 'VARIETY'
+  media_type: 'SERIES' | 'VARIETY' | 'ANIME'
   save_root: string
   immediate_execution_started: boolean
   planned_task_count: number

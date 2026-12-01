@@ -216,12 +216,12 @@ export function ResourcePublishPage() {
   const mediaType = pageState?.mediaType ?? null
   const isAnimeSeason = pageState?.taskProductType === 'ANIME'
   const releaseSource =
-    retryContextState.context || isAnimeSeason
+    retryContextState.context
       ? 'prowlarr'
       : (pageState?.releaseSource ?? 'prowlarr')
   const quarkMediaType =
     pageState?.quarkMediaType ??
-    (mediaType === 'movie' ? 'MOVIE' : 'SERIES')
+    (mediaType === 'movie' ? 'MOVIE' : isAnimeSeason ? 'ANIME' : 'SERIES')
   const [seasonNumber, setSeasonNumber] = useState(
     pageState?.seasonNumber ?? 1,
   )
@@ -742,7 +742,7 @@ export function ResourcePublishPage() {
         </div>
       </section>
 
-      {releaseSource === 'quark' && !retryContextState.context && !isAnimeSeason ? (
+      {releaseSource === 'quark' && !retryContextState.context ? (
         <QuarkReleasePanel
           mediaType={mediaType}
           targetMediaType={quarkMediaType}

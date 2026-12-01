@@ -256,6 +256,11 @@ const animeResourceModeCopy: Record<
   },
 }
 
+const quarkAnimeSearchCopy: ResourceSearchCopy = {
+  ...animeResourceModeCopy['season-ingest'].search,
+  idleDescription: '选择目标季度后可搜索 Quark 分享并预览入库。',
+}
+
 const categorySearchHandlers: Record<
   NonAnimeSearchableCategory,
   (term: string, signal?: AbortSignal) => Promise<ResourceSearchResultItem[]>
@@ -791,7 +796,9 @@ export function ResourceSearchPage() {
 
   const activeCategoryCopy =
     category === 'anime'
-      ? animeResourceModeCopy[animeResourceMode].search
+      ? releaseSource === 'quark'
+        ? quarkAnimeSearchCopy
+        : animeResourceModeCopy[animeResourceMode].search
       : searchableCategoryCopy[category]
   const isSearching = searchState.status === 'loading'
   const activeSearchPlaceholder = activeCategoryCopy.placeholder
@@ -813,6 +820,10 @@ export function ResourceSearchPage() {
     if (searchState.status === 'loading') {
       return
     }
+    // Quark anime always uses the TV catalog and the shared seasonal workspace.
+    if (activeReleaseSource === 'quark') {
+      activeAnimeResourceMode = DEFAULT_ANIME_RESOURCE_MODE
+    }
     if (
       activeCategory === 'anime' &&
       activeAnimeResourceMode === 'follow-subscription' &&
@@ -827,7 +838,9 @@ export function ResourceSearchPage() {
         : categorySearchHandlers[activeCategory]
     const activeCopy =
       activeCategory === 'anime'
-        ? animeResourceModeCopy[activeAnimeResourceMode].search
+        ? activeReleaseSource === 'quark'
+          ? quarkAnimeSearchCopy
+          : animeResourceModeCopy[activeAnimeResourceMode].search
         : searchableCategoryCopy[activeCategory]
     const keyword = searchValue.trim()
     latestRequestIdRef.current += 1
@@ -956,8 +969,8 @@ export function ResourceSearchPage() {
         ? (entry.animeMode ?? DEFAULT_ANIME_RESOURCE_MODE)
         : DEFAULT_ANIME_RESOURCE_MODE
     const nextAnimeResourceMode =
-      requestedAnimeResourceMode === 'follow-subscription' &&
-      !canUseAnimeSubscriptions
+      entry.source === 'quark' ||
+      (requestedAnimeResourceMode === 'follow-subscription' && !canUseAnimeSubscriptions)
         ? DEFAULT_ANIME_RESOURCE_MODE
         : requestedAnimeResourceMode
 
@@ -983,11 +996,9 @@ export function ResourceSearchPage() {
     }
 
     const nextCategory =
-      nextSource === 'quark' && category === 'anime'
+      nextSource === 'prowlarr' && category === 'variety'
         ? 'movie'
-        : nextSource === 'prowlarr' && category === 'variety'
-          ? 'movie'
-          : category
+        : category
 
     resetSearchSession()
     setReleaseSource(nextSource)
@@ -1464,9 +1475,11 @@ export function ResourceSearchPage() {
           releaseSource === 'quark'
             ? category === 'variety'
               ? 'VARIETY'
-              : mediaType === 'movie'
-                ? 'MOVIE'
-                : 'SERIES'
+              : category === 'anime'
+                ? 'ANIME'
+                : mediaType === 'movie'
+                  ? 'MOVIE'
+                  : 'SERIES'
             : undefined,
       } satisfies ResourcePublishPageState,
     })
@@ -2165,9 +2178,11 @@ export function ResourceSearchPage() {
                     releaseSource === 'quark'
                       ? category === 'variety'
                         ? 'VARIETY'
-                        : isSeriesSearchItem(item)
-                          ? 'SERIES'
-                          : 'MOVIE'
+                        : category === 'anime'
+                          ? 'ANIME'
+                          : isSeriesSearchItem(item)
+                            ? 'SERIES'
+                            : 'MOVIE'
                       : undefined
                   }
                   taskProductType={category === 'anime' ? 'ANIME' : 'SERIES'}

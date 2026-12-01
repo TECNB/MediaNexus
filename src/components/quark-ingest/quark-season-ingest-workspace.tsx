@@ -44,7 +44,7 @@ type SaveScope = 'CURRENT_SEASON' | 'MULTIPLE_SEASONS'
 type SourceDetailSeason = number | 'unassigned'
 
 type QuarkSeasonIngestWorkspaceProps = {
-  mediaType: 'series' | 'variety'
+  mediaType: 'series' | 'variety' | 'anime'
   shareUrl: string
   title: string
   originalTitle: string | null

@@ -73,7 +73,7 @@ async function createMultiSourceTasks(
 }
 
 export function previewQuarkShareTree(
-  mediaType: 'series' | 'variety',
+  mediaType: 'series' | 'variety' | 'anime',
   payload: QuarkMultiSourcePayload,
   signal?: AbortSignal,
 ) {
@@ -85,7 +85,7 @@ export function previewQuarkShareTree(
 }
 
 export function previewQuarkMultiSourcePlan(
-  mediaType: 'series' | 'variety',
+  mediaType: 'series' | 'variety' | 'anime',
   payload: QuarkMultiSourcePayload,
   signal?: AbortSignal,
 ) {
@@ -97,7 +97,7 @@ export function previewQuarkMultiSourcePlan(
 }
 
 export function createQuarkMultiSourceTasks(
-  mediaType: 'series' | 'variety',
+  mediaType: 'series' | 'variety' | 'anime',
   payload: QuarkMultiSourcePayload,
 ) {
   return createMultiSourceTasks(
@@ -122,6 +122,12 @@ export function createVarietyQuarkIngestTask(
   payload: CreateSeasonQuarkIngestPayload,
 ) {
   return createQuarkIngestTask('/api/v1/quark-ingest/variety/tasks', payload)
+}
+
+export function createAnimeQuarkIngestTask(
+  payload: CreateSeasonQuarkIngestPayload,
+) {
+  return createQuarkIngestTask('/api/v1/quark-ingest/anime/tasks', payload)
 }
 
 export async function listQuarkIngestTasks() {
@@ -192,4 +198,11 @@ export function previewVarietyQuarkIngest(
   signal?: AbortSignal,
 ) {
   return previewQuarkIngest('/api/v1/quark-ingest/variety/preview', payload, signal)
+}
+
+export function previewAnimeQuarkIngest(
+  payload: CreateSeasonQuarkIngestPayload,
+  signal?: AbortSignal,
+) {
+  return previewQuarkIngest('/api/v1/quark-ingest/anime/preview', payload, signal)
 }

@@ -4,7 +4,7 @@ export type QuarkTaskCenterView =
   | 'NEEDS_ATTENTION'
   | 'SUCCEEDED'
 
-export type QuarkTaskCenterProductType = 'MOVIE' | 'SERIES' | 'VARIETY'
+export type QuarkTaskCenterProductType = 'MOVIE' | 'SERIES' | 'VARIETY' | 'ANIME'
 export type QuarkTaskCenterSourceType =
   | 'MANUAL_QUARK'
   | 'PANSOU_SEARCH'

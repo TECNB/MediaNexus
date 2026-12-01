@@ -39,11 +39,12 @@ type SeasonStatus = 'idle' | 'loading' | 'success' | 'empty' | 'error'
 
 const mediaTypeCopy: Record<
   QuarkIngestMediaType,
-  { label: string; root: '/Movie' | '/TV' | '/Variety' }
+  { label: string; root: '/Movie' | '/TV' | '/Variety' | '/Anime' }
 > = {
   movie: { label: '电影', root: '/Movie' },
   series: { label: '电视剧', root: '/TV' },
   variety: { label: '综艺', root: '/Variety' },
+  anime: { label: '动漫', root: '/Anime' },
 }
 
 const TASK_LOG_POLL_INTERVAL_MS = 2000
@@ -100,7 +101,7 @@ function MediaTypeToggle({
           aria-pressed={value === mediaType}
           onClick={() => onChange(mediaType)}
           className={cn(
-            'min-w-0 flex-1 whitespace-nowrap rounded-[14px] px-4 py-2 text-sm font-semibold transition-all md:flex-none',
+            'min-h-[44px] min-w-0 flex-1 whitespace-nowrap rounded-[14px] px-4 py-2 text-sm font-semibold transition-all md:flex-none',
             value === mediaType
               ? 'bg-white text-slate-950 shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
               : 'text-slate-500 hover:text-slate-900',
@@ -565,7 +566,7 @@ export function QuarkIngestPanel() {
               title="选择保存范围并确认季度映射；改名预览和更新文件夹设置在两个入口中保持一致。"
             />
             <QuarkSeasonIngestWorkspace
-              mediaType={mediaType as 'series' | 'variety'}
+              mediaType={mediaType as 'series' | 'variety' | 'anime'}
               shareUrl={shareUrl.trim()}
               title={selectedTitle}
               originalTitle={selectedItem.original_title}

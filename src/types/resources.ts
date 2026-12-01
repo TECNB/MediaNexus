@@ -201,7 +201,7 @@ export type ProwlarrReleaseSearchData = {
   comparison?: ReleaseComparison | null
 }
 
-export type QuarkReleaseMediaType = 'MOVIE' | 'SERIES' | 'VARIETY'
+export type QuarkReleaseMediaType = 'MOVIE' | 'SERIES' | 'VARIETY' | 'ANIME'
 
 export type QuarkReleaseSearchPayload = {
   media_type: QuarkReleaseMediaType

@@ -794,7 +794,7 @@ export function QuarkReleasePanel({
             ) : mediaType === 'series' ? (
               <div className="mt-6">
                 <QuarkSeasonIngestWorkspace
-                  mediaType={targetMediaType === 'VARIETY' ? 'variety' : 'series'}
+                  mediaType={targetMediaType === 'ANIME' ? 'anime' : targetMediaType === 'VARIETY' ? 'variety' : 'series'}
                   shareUrl={previewState.candidate.share_url}
                   title={item.title}
                   originalTitle={item.original_title}

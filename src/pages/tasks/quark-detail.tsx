@@ -374,7 +374,7 @@ export function QuarkTaskCenterDetailPage() {
               <div className="rounded-2xl bg-slate-100 p-3 text-slate-950"><CloudUpload className="h-5 w-5" /></div>
               <span className={cn('rounded-full px-3 py-1 text-xs font-semibold', statusTone(detail.status))}>{statusCopy[detail.status] ?? detail.status}</span>
             </div>
-            <h3 className="mt-5 text-lg font-semibold text-slate-950">Quark 入库</h3>
+            <h3 className="mt-5 text-lg font-semibold text-slate-950">{detail.product_type === 'ANIME' ? '动漫 · Quark 入库' : 'Quark 入库'}</h3>
             <p className="mt-2 text-sm leading-6 text-slate-500">{detail.subscription_enabled ? '任务包含自动更新目录。' : '任务采用一次性入库。'}</p>
           </section>
 
