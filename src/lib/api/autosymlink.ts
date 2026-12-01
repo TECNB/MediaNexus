@@ -7,6 +7,7 @@ import type {
   AutoSymlinkRefreshResult,
   AutoSymlinkRefreshTarget,
 } from '@/types/autosymlink'
+import { strmUserMessage } from '@/lib/strm-task-state'
 
 type JavaApiResponse<T> = {
   code: number
@@ -15,7 +16,7 @@ type JavaApiResponse<T> = {
 }
 
 const AUTOSYMLINK_REFRESH_ERROR_MESSAGE =
-  'AutoSymlink 同步任务提交失败，请稍后重试。'
+  'STRM 同步任务提交失败，请稍后重试。'
 
 export async function refreshAutoSymlink(
   target: AutoSymlinkRefreshTarget,
@@ -31,13 +32,13 @@ export async function refreshAutoSymlink(
       )
     }
 
-    return response.data.data
+    return { ...response.data.data, message: strmUserMessage(response.data.data.message) }
   } catch (error) {
     if (isJavaRequestCanceledError(error)) {
       throw error
     }
     throw new Error(
-      getJavaErrorMessage(error) ?? AUTOSYMLINK_REFRESH_ERROR_MESSAGE,
+      strmUserMessage(getJavaErrorMessage(error) ?? AUTOSYMLINK_REFRESH_ERROR_MESSAGE),
     )
   }
 }

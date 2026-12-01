@@ -67,6 +67,7 @@ import type {
 } from '@/types/adult-other-collections'
 
 import { LiveWatchingPanel } from './live-watching'
+import { StrmTasksEntry } from './strm-tasks-dialog'
 
 type LoadStatus = 'idle' | 'loading' | 'success' | 'error'
 type SubmitAction = 'preview' | 'sync' | 'cleanupPreview' | 'cleanup'
@@ -1181,11 +1182,11 @@ export function DashboardPage() {
       const label = autoSymlinkTargetLabel(target)
       setAutoSymlinkTarget(target)
       setErrorMessage(null)
-      setToastMessage(`开始同步：AS ${label} 任务正在提交`)
+      setToastMessage(`开始同步：STRM ${label} 任务正在提交`)
       try {
         const result = await refreshAutoSymlink(target)
         setLastAutoSymlinkResult(result)
-        setToastMessage(`${result.message}：AS ${label}`)
+        setToastMessage(`${result.message}：STRM ${label}`)
         if (result.status !== 'SUBMITTED') {
           setErrorMessage(result.message)
         }
@@ -1194,7 +1195,7 @@ export function DashboardPage() {
         setErrorMessage(
           error instanceof Error
             ? error.message
-            : 'AutoSymlink 同步任务提交失败',
+            : 'STRM 同步任务提交失败',
         )
         setStatus('error')
       } finally {
@@ -1259,11 +1260,12 @@ export function DashboardPage() {
             <div className="mr-auto">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 <RefreshCw className="h-4 w-4" />
-                AS 手动同步
+                Strm 手动同步
               </h2>
               <p className="mt-1 text-xs text-slate-500">媒体库手动刷新</p>
             </div>
             <div className="flex flex-wrap gap-2">
+              <StrmTasksEntry />
               {autoSymlinkTargets.map((item) => (
                 <Button
                   key={item.target}
