@@ -3,8 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowLeft,
-  CheckCircle2,
-  Circle,
   CloudUpload,
   GitBranch,
   Loader2,
@@ -13,7 +11,7 @@ import {
 } from 'lucide-react'
 
 import { PageContainer } from '@/components/layout/page-container'
-import { OperationalLogPanel } from '@/components/operation-log/operational-log-panel'
+import { TaskLogPanel } from '@/components/operation-log/task-log-panel'
 import { Button } from '@/components/ui/button'
 import {
   getOpenListTaskCenterDetail,
@@ -24,6 +22,7 @@ import {
 } from '@/lib/api/task-center'
 import { isJavaRequestCanceledError } from '@/lib/java-api'
 import { cn } from '@/lib/utils'
+import { aggregateTaskLogs, isTaskDelivering, sanitizeLogText, structuredLogDetail } from '@/lib/task-log'
 import type { MagnetIngestTaskStatus } from '@/types/magnet-ingest'
 import type {
   OpenListTaskCenterAttempt,
@@ -84,15 +83,6 @@ const sourceTypeCopy: Record<string, string> = {
   JAVDB_AUTOMATION: 'JAVDB 自动化',
 }
 
-const stageOrder = ['created', 'submitted', 'downloading', 'organizing', 'done']
-
-const stageCopy = [
-  { key: 'created', label: '任务创建' },
-  { key: 'submitted', label: '提交 OpenList' },
-  { key: 'downloading', label: '离线下载' },
-  { key: 'organizing', label: '文件整理' },
-  { key: 'done', label: '完成收束' },
-]
 
 function normalizeTaskType(value: string | undefined) {
   const normalized = value?.trim().toLowerCase()
@@ -159,23 +149,8 @@ function mergeLogs(
   return Array.from(byId.values()).sort((left, right) => left.id - right.id)
 }
 
-function getTerminalStage(detail: OpenListTaskCenterDetail) {
-  if (detail.status === 'SUCCEEDED' || detail.status === 'PARTIAL_SUCCESS') {
-    return 'done'
-  }
-  if (detail.status === 'FAILED' || detail.status === 'INTERRUPTED') {
-    return detail.stage || 'done'
-  }
-  return detail.stage
-}
 
-function getStageIndex(detail: OpenListTaskCenterDetail) {
-  const stage = getTerminalStage(detail)
-  const index = stageOrder.indexOf(stage)
-  return index >= 0 ? index : 0
-}
-
-function StatusPill({ status }: { status: MagnetIngestTaskStatus }) {
+function StatusPill({ status, delivering }: { status: MagnetIngestTaskStatus; delivering: boolean }) {
   const isTerminal = isTerminalStatus(status)
   const isFailure = status === 'FAILED' || status === 'INTERRUPTED'
 
@@ -200,7 +175,7 @@ function StatusPill({ status }: { status: MagnetIngestTaskStatus }) {
               : 'bg-slate-500',
         )}
       />
-      {taskStatusCopy[status] ?? status}
+      {delivering ? '入库中' : taskStatusCopy[status] ?? status}
     </span>
   )
 }
@@ -283,7 +258,7 @@ function AttemptChain({ detail }: { detail: OpenListTaskCenterDetail }) {
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-slate-500">
                 {productTypeCopy[attempt.product_type]} ·{' '}
-                {taskStatusCopy[attempt.status] ?? attempt.status}
+                {isTaskDelivering(attempt, detail.id === attempt.id && detail.task_type === attempt.task_type ? detail.logs : []) ? '入库中' : taskStatusCopy[attempt.status] ?? attempt.status}
               </span>
               <AttemptSourceLabel attempt={attempt} attempts={attempts} />
             </div>
@@ -428,15 +403,14 @@ export function TaskCenterDetailPage() {
         if (latestLoadRequestIdRef.current !== requestId) {
           return
         }
+        const currentLogs = detailRef.current
         const nextDetail =
-          shouldPreserveLogs && isSameTask(previousDetail, detail)
+          shouldPreserveLogs && isSameTask(currentLogs, detail) && currentLogs
             ? {
                 ...detail,
-                logs: previousDetail.logs,
-                logs_has_older: previousDetail.logs_has_older,
-                logs_has_newer: previousDetail.logs_has_newer,
-                last_warning_or_error_log:
-                  previousDetail.last_warning_or_error_log,
+                logs: currentLogs.logs,
+                logs_has_older: currentLogs.logs_has_older,
+                logs_has_newer: currentLogs.logs_has_newer,
               }
             : detail
         detailRef.current = nextDetail
@@ -447,8 +421,8 @@ export function TaskCenterDetailPage() {
         })
 
         const afterId =
-          shouldPreserveLogs && previousDetail
-            ? lastLogId(previousDetail.logs)
+          shouldPreserveLogs
+            ? lastLogId(nextDetail.logs)
             : null
         const logParams = shouldPreserveLogs
           ? afterId !== null
@@ -466,10 +440,7 @@ export function TaskCenterDetailPage() {
             logParams,
             controller.signal,
           )
-          if (
-            latestLoadRequestIdRef.current !== requestId ||
-            logPage.logs.length === 0
-          ) {
+          if (latestLoadRequestIdRef.current !== requestId) {
             return
           }
           setPageState((current) => {
@@ -483,7 +454,8 @@ export function TaskCenterDetailPage() {
                 current.detail.logs.length > 0
                   ? current.detail.logs_has_older
                   : logPage.has_older,
-              logs_has_newer: logPage.has_newer,
+              logs_has_newer: (lastLogId(current.detail.logs) ?? 0) > Math.max(afterId ?? 0, lastLogId(logPage.logs) ?? 0)
+                ? current.detail.logs_has_newer : logPage.has_newer,
             }
             detailRef.current = mergedDetail
             return {
@@ -508,14 +480,11 @@ export function TaskCenterDetailPage() {
         ) {
           return
         }
-        setPageState({
-          status: 'error',
-          detail: null,
-          message:
-            error instanceof Error && error.message.trim()
-              ? error.message.trim()
-              : '任务详情加载失败，请稍后重试。',
-        })
+        setPageState(current => ({
+          status: silent && current.detail ? 'success' : 'error',
+          detail: silent ? current.detail : null,
+          message: '任务或日志读取失败，已保留上次快照，请重试。',
+        }))
       } finally {
         if (latestLoadRequestIdRef.current === requestId) {
           activeLoadControllerRef.current = null
@@ -553,7 +522,7 @@ export function TaskCenterDetailPage() {
   useEffect(() => {
     if (
       pageState.status !== 'success' ||
-      !pageState.detail?.is_active ||
+      !(pageState.detail?.is_active || pageState.detail?.logs_has_newer) ||
       !isPageVisible
     ) {
       return
@@ -616,7 +585,7 @@ export function TaskCenterDetailPage() {
         const mergedDetail = {
           ...current.detail,
           logs: mergeLogs(logPage.logs, current.detail.logs),
-          logs_has_older: logPage.has_older,
+          logs_has_older: current.detail.logs_has_older && logPage.has_older,
         }
         detailRef.current = mergedDetail
         return {
@@ -647,6 +616,21 @@ export function TaskCenterDetailPage() {
       loadingOlderLogsRef.current = false
       setIsLoadingOlderLogs(false)
     }
+  }, [normalizedTaskType, taskId])
+
+  const handleHistoryLoaded = useCallback((logs: OpenListTaskCenterLog[], throughId: number | null) => {
+    setPageState(current => {
+      const detail = current.detail
+      if (!detail || detail.id !== taskId || detail.task_type.toLowerCase() !== normalizedTaskType) return current
+      const mergedDetail = {
+        ...detail,
+        logs: mergeLogs(logs, detail.logs),
+        logs_has_older: false,
+        logs_has_newer: (lastLogId(detail.logs) ?? 0) > (throughId ?? 0) ? detail.logs_has_newer : false,
+      }
+      detailRef.current = mergedDetail
+      return { ...current, detail: mergedDetail }
+    })
   }, [normalizedTaskType, taskId])
 
   const handleLogsScroll = useCallback(
@@ -786,8 +770,8 @@ export function TaskCenterDetailPage() {
   if (pageState.status === 'loading') {
     return (
       <PageContainer
-        title="入库任务日志"
-        description="正在读取 OpenList 入库任务状态与实时日志。"
+        title="媒体入库任务日志"
+        description="正在读取媒体入库任务状态与实时日志。"
       >
         <div className="rounded-[28px] bg-white px-8 py-16 text-center shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
           <Loader2 className="mx-auto h-8 w-8 animate-spin text-slate-400" />
@@ -802,7 +786,7 @@ export function TaskCenterDetailPage() {
   if (pageState.status === 'error' || !pageState.detail) {
     return (
       <PageContainer
-        title="入库任务日志"
+        title="媒体入库任务日志"
         description="任务详情暂时无法读取。"
       >
         <div className="rounded-[28px] bg-white px-8 py-12 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
@@ -824,8 +808,9 @@ export function TaskCenterDetailPage() {
   }
 
   const detail = pageState.detail
-  const activeStageIndex = getStageIndex(detail)
-  const isPolling = !isTerminalStatus(detail.status)
+  const logSummary = aggregateTaskLogs(detail, detail.logs, !detail.logs_has_older && !detail.logs_has_newer)
+  const currentStageLabel = logSummary.stages.find(stage => stage.key === logSummary.currentStage)?.label ?? '需要处理'
+  const isPolling = detail.is_active || detail.logs_has_newer
   const showManualMagnetRetry = canRetryManualMagnet(detail)
   const showReleaseSelection = canSelectRelease(detail)
   const showAdultBatchRetry = canRetryAdultBatch(detail)
@@ -833,11 +818,11 @@ export function TaskCenterDetailPage() {
 
   return (
     <PageContainer
-      title="入库任务日志"
-      description="跟踪 OpenList 入库任务状态与实时日志。"
+      title="媒体入库任务日志"
+      description="跟踪云端下载、文件整理与媒体库收录。"
     >
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <section className="rounded-[28px] bg-white p-6 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
@@ -856,11 +841,11 @@ export function TaskCenterDetailPage() {
                   {sourceLabel(detail.source_type)}
                 </p>
               </div>
-              <StatusPill status={detail.status} />
+              <StatusPill status={detail.status} delivering={isTaskDelivering(detail, detail.logs)} />
             </div>
 
             <div className="mt-6 grid gap-3 md:grid-cols-3">
-              <StatBlock label="当前阶段" value={detail.stage || '未记录'} />
+              <StatBlock label="当前阶段" value={currentStageLabel} />
               <StatBlock label="整理结果" value={detail.progress_summary} />
               <StatBlock
                 label="更新时间"
@@ -869,57 +854,7 @@ export function TaskCenterDetailPage() {
             </div>
           </section>
 
-          <section className="rounded-[28px] bg-white p-6 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">
-                  进度明细
-                </p>
-                <p className="mt-1 text-sm text-slate-500">
-                  当前阶段：{detail.stage}
-                </p>
-              </div>
-              <p className="text-2xl font-semibold text-slate-950">
-                {isTerminalStatus(detail.status) ? '100%' : '进行中'}
-              </p>
-            </div>
-
-            <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-slate-950 transition-all"
-                style={{
-                  width: `${Math.max(
-                    16,
-                    ((activeStageIndex + 1) / stageCopy.length) * 100,
-                  )}%`,
-                }}
-              />
-            </div>
-
-            <div className="mt-6 space-y-4">
-              {stageCopy.map((stage, index) => {
-                const isDone = index <= activeStageIndex
-
-                return (
-                  <div key={stage.key} className="flex items-center gap-3">
-                    {isDone ? (
-                      <CheckCircle2 className="h-5 w-5 text-slate-950" />
-                    ) : (
-                      <Circle className="h-5 w-5 text-slate-300" />
-                    )}
-                    <span
-                      className={cn(
-                        'text-sm font-semibold',
-                        isDone ? 'text-slate-950' : 'text-slate-400',
-                      )}
-                    >
-                      {stage.label}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          </section>
+          {pageState.message ? <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{sanitizeLogText(pageState.message)}</p> : null}
 
           {showManualMagnetRetry ? (
             <section className="rounded-[28px] bg-white p-6 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
@@ -932,7 +867,7 @@ export function TaskCenterDetailPage() {
                     恢复此任务
                   </h3>
                 </div>
-                <StatusPill status={detail.status} />
+                <StatusPill status={detail.status} delivering={isTaskDelivering(detail, detail.logs)} />
               </div>
 
               <div className="mt-5 rounded-2xl bg-slate-50 p-4">
@@ -946,7 +881,7 @@ export function TaskCenterDetailPage() {
                 </p>
                 {detail.last_warning_or_error_log?.detail ? (
                   <p className="mt-2 break-words font-mono text-xs leading-5 text-slate-500">
-                    {detail.last_warning_or_error_log.detail}
+                    {structuredLogDetail(detail.last_warning_or_error_log.detail)}
                   </p>
                 ) : null}
               </div>
@@ -1039,7 +974,7 @@ export function TaskCenterDetailPage() {
                     Adult 整批重新提交
                   </h3>
                 </div>
-                <StatusPill status={detail.status} />
+                <StatusPill status={detail.status} delivering={isTaskDelivering(detail, detail.logs)} />
               </div>
 
               <div className="mt-5 rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800">
@@ -1093,32 +1028,21 @@ export function TaskCenterDetailPage() {
 
           <FailedAdultMagnetsCard detail={detail} />
 
-          <OperationalLogPanel
+          <TaskLogPanel
+            key={taskIdentity(detail)}
+            task={detail}
+            taskType={detail.task_type}
             logs={detail.logs}
-            status={detail.logs.length > 0 ? 'success' : 'empty'}
-            title="任务日志"
-            monitorLabel={isPolling ? '轮询中' : '已停止'}
-            emptyLogsMessage="暂无日志。"
+            lastWarning={detail.last_warning_or_error_log}
+            hasOlder={detail.logs_has_older}
+            hasNewer={detail.logs_has_newer}
+            isPolling={isPolling}
+            isLoadingOlder={isLoadingOlderLogs}
+            onLoadOlder={loadOlderLogs}
+            onLoadNewer={() => void loadDetail(true)}
+            onHistoryLoaded={handleHistoryLoaded}
             scrollContainerRef={logScrollContainerRef}
             onLogsScroll={handleLogsScroll}
-            scrollKey={taskIdentity(detail)}
-            beforeLogs={
-              detail.logs_has_older ? (
-                <div className="flex justify-center pb-3">
-                  <button
-                    type="button"
-                    className="inline-flex h-7 items-center gap-2 rounded-full border border-zinc-700 px-3 text-[11px] font-semibold text-zinc-300 transition hover:border-zinc-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
-                    onClick={loadOlderLogs}
-                    disabled={isLoadingOlderLogs}
-                  >
-                    {isLoadingOlderLogs ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : null}
-                    加载更早日志
-                  </button>
-                </div>
-              ) : null
-            }
           />
         </div>
 
@@ -1128,13 +1052,13 @@ export function TaskCenterDetailPage() {
               <div className="rounded-2xl bg-slate-100 p-3 text-slate-950">
                 <CloudUpload className="h-5 w-5" />
               </div>
-              <StatusPill status={detail.status} />
+              <StatusPill status={detail.status} delivering={isTaskDelivering(detail, detail.logs)} />
             </div>
             <h3 className="mt-5 text-lg font-semibold text-slate-950">
-              OpenList 入库
+              媒体入库
             </h3>
             <p className="mt-2 text-sm leading-6 text-slate-500">
-              任务会在 OpenList 离线下载完成后整理媒体文件和字幕，并把结果写回日志。
+              跟踪云端下载、文件整理与媒体库收录。
             </p>
           </section>
 
