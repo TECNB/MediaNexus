@@ -1,6 +1,13 @@
 import { getJavaErrorMessage, isJavaRequestCanceledError, javaApiClient } from '@/lib/java-api'
 import type { JavaApiResponse } from '@/types/anime'
-import type { AnimeFollowSearchResult, AnimeFollowSubscriptionResult } from '@/types/anime-follow'
+import type { AnimeFollowOverview, AnimeFollowSearchResult, AnimeFollowSubscriptionResult } from '@/types/anime-follow'
+
+export function getAnimeFollowOverview(signal?: AbortSignal): Promise<AnimeFollowOverview> {
+  return request(
+    () => javaApiClient.get<JavaApiResponse<AnimeFollowOverview>>(`${base}/overview`, { signal }),
+    '追更看板加载失败，请稍后重试。',
+  )
+}
 
 const base = '/api/v1/resources/anime/follow'
 

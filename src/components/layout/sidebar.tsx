@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   Activity,
   Bot,
+  CalendarDays,
   Captions,
   CircleHelp,
   LibraryBig,
@@ -38,6 +39,7 @@ const primaryItems: NavigationItem[] = [
 const adminPrimaryItems: NavigationItem[] = [
   { icon: LayoutGrid, label: '控制台', to: '/dashboard' },
   { icon: LibraryBig, label: '媒体库', to: '/media-library' },
+  { icon: CalendarDays, label: '动漫追更', to: '/anime-follow' },
 ]
 
 const secondaryItems: NavigationItem[] = [

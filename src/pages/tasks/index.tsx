@@ -91,6 +91,7 @@ const sourceFilterOptions: Array<{
   { value: 'PANSOU', label: '起点为盘搜磁力' },
   { value: 'JAVDB_AUTOMATION', label: 'JAVDB 自动化' },
   { value: 'LTX', label: 'LTX 原位替换' },
+  { value: 'AUTOBANGUMI', label: '动漫追更' },
 ]
 
 const sourceTypeCopy: Record<string, string> = {
@@ -99,6 +100,7 @@ const sourceTypeCopy: Record<string, string> = {
   PANSOU: '盘搜磁力',
   JAVDB_AUTOMATION: 'JAVDB 自动化',
   LTX: 'LTX 原位替换',
+  AUTOBANGUMI: '动漫追更',
 }
 
 function isNeedsAttention(status: MagnetIngestTaskStatus) {
@@ -198,7 +200,7 @@ function TaskCard({
 }) {
   const needsAttention = isNeedsAttention(item.status)
   const creatorLabel =
-    item.source_type === 'JAVDB_AUTOMATION' || item.source_type === 'LTX'
+    ['JAVDB_AUTOMATION', 'LTX', 'AUTOBANGUMI'].includes(item.source_type)
       ? '系统自动化'
       : item.created_by_username ?? `用户 ${item.created_by_user_id ?? '-'}`
   const attemptCount = item.attempt_count ?? 1
@@ -290,17 +292,19 @@ export function TaskCenterPage() {
   const { user } = useAuth()
   const [activeTab, setActiveTab] = useState<'magnet' | 'quark'>('magnet')
   const [view, setView] = useState<OpenListTaskCenterView>('ALL')
-  const [productFilter, setProductFilter] =
-    useState<OpenListTaskCenterProductFilter>('ALL')
   const [searchParams] = useSearchParams()
-  const sourceFromUrl = searchParams.get('source')
+  const productFromUrl = searchParams.get('product_type')
+  const sourceFromUrl = searchParams.get('source_type') ?? searchParams.get('source')
+  const [productFilter, setProductFilter] =
+    useState<OpenListTaskCenterProductFilter>(() => productFilterOptions.find(option => option.value === productFromUrl)?.value ?? 'ALL')
   const [sourceFilter, setSourceFilter] =
     useState<OpenListTaskCenterSourceFilter>(() => sourceFilterOptions.find(option => option.value === sourceFromUrl)?.value ?? 'ALL')
   useEffect(() => {
+    setProductFilter(productFilterOptions.find(option => option.value === productFromUrl)?.value ?? 'ALL')
     setSourceFilter(sourceFilterOptions.find(option => option.value === sourceFromUrl)?.value ?? 'ALL')
-    if (sourceFromUrl === 'LTX') setActiveTab('magnet')
+    if (sourceFromUrl || productFromUrl) setActiveTab('magnet')
     setPage(1)
-  }, [sourceFromUrl])
+  }, [productFromUrl, sourceFromUrl])
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [page, setPage] = useState(1)

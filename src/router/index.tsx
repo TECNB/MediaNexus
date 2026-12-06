@@ -8,6 +8,7 @@ import type { WishlistProvider } from '@/types/bgm-wishlist'
 import { AdminLayout } from '@/layouts/admin-layout'
 import { LoginPage, RegisterPage } from '@/pages/auth'
 import { DashboardPage } from '@/pages/dashboard'
+import { AnimeFollowPage } from '@/pages/anime-follow'
 import { EmbyWatchRankingsPage } from '@/pages/emby-watch-rankings'
 import { DocsPage } from '@/pages/docs'
 import { AutomationPage } from '@/pages/automation'
@@ -65,6 +66,7 @@ export const router = createBrowserRouter([
           </ProtectedRoute>
         ),
       },
+      { path: 'anime-follow', element: <ProtectedRoute requiredRole="ADMIN"><AnimeFollowPage /></ProtectedRoute> },
       { path: 'resources', element: <ResourceSearchPage /> },
       { path: 'resources/publish', element: <ResourcePublishPage /> },
       {

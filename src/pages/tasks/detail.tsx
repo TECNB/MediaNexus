@@ -82,6 +82,7 @@ const sourceTypeCopy: Record<string, string> = {
   PANSOU: '盘搜磁力',
   JAVDB_AUTOMATION: 'JAVDB 自动化',
   LTX: 'LTX 原位替换',
+  AUTOBANGUMI: '动漫追更',
 }
 
 
@@ -311,7 +312,7 @@ function canRetryManualMagnet(detail: OpenListTaskCenterDetail) {
 
 function canSelectRelease(detail: OpenListTaskCenterDetail) {
   return (
-    detail.source_type !== 'LTX' &&
+    ['MANUAL_MAGNET', 'PROWLARR_RELEASE', 'PANSOU'].includes(detail.source_type) &&
     (detail.task_type === 'MOVIE' ||
       detail.task_type === 'SERIES' ||
       detail.task_type === 'ANIME') &&

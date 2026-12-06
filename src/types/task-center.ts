@@ -24,6 +24,7 @@ export type OpenListTaskCenterSourceType =
   | 'PROWLARR_RELEASE'
   | 'PANSOU'
   | 'LTX'
+  | 'AUTOBANGUMI'
   | string
 
 export type OpenListTaskCenterSourceFilter =
@@ -33,6 +34,7 @@ export type OpenListTaskCenterSourceFilter =
   | 'PANSOU'
   | 'JAVDB_AUTOMATION'
   | 'LTX'
+  | 'AUTOBANGUMI'
 
 export type OpenListTaskCenterItem = {
   task_type: OpenListTaskCenterTaskType

@@ -23,3 +23,52 @@ export type AnimeFollowSubscriptionResult = {
   rule_id: number | null
   message: string
 }
+
+export type AnimeFollowStatus = 'PAUSED' | 'COMPLETE' | 'WAITING_FIRST' | 'TRACKING' | 'STALE'
+
+export type AnimeFollowEpisode = {
+  task_id: string | null
+  episode: number
+  first_received_at: string | null
+  air_date: string | null
+  aired_at: string | null
+  delay_minutes: number | null
+  status: string
+  stage: string | null
+  release_title: string | null
+  finished_at: string | null
+  error_message: string | null
+  detail_path: string | null
+}
+
+export type AnimeFollowSubscription = {
+  rule_id: number
+  title: string
+  season: number
+  cover: string | null
+  group: string | null
+  resolution: string | null
+  subtitle: string | null
+  status: AnimeFollowStatus
+  current_enabled: boolean
+  binding_status: 'BOUND' | 'UNBOUND'
+  originally_enabled: boolean | null
+  total_episodes: number | null
+  delivered_count: number | null
+  delivered_episode: number | null
+  received_episode: number | null
+  last_received_at: string | null
+  last_air_date: string | null
+  last_aired_at: string | null
+  air_weekday: number | null
+  delay_minutes: number | null
+  suspected_stale: boolean
+  diagnostic: string | null
+  history: AnimeFollowEpisode[]
+}
+
+export type AnimeFollowOverview = {
+  subscriptions: AnimeFollowSubscription[]
+  generated_at: string
+  average_delay_minutes: number | null
+}
