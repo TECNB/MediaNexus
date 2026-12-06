@@ -1,16 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Loader2, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { getAnimeFollowProviders, searchAnimeFollow } from '@/lib/api/anime-follow'
+import { confirmAnimeFollowRss, getAnimeFollowProviders, previewAnimeFollowRss, searchAnimeFollow } from '@/lib/api/anime-follow'
 import { getJavaErrorMessage, isJavaRequestCanceledError } from '@/lib/java-api'
 import { cn } from '@/lib/utils'
-import type { AnimeFollowCandidate, AnimeFollowSubscription } from '@/types/anime-follow'
+import type { AnimeFollowCandidate, AnimeFollowRssChange, AnimeFollowRssParser, AnimeFollowSubscription } from '@/types/anime-follow'
 import { FollowModal } from './follow-components'
 
 const control = 'h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 disabled:opacity-50'
-export type LocalRssSelection = { rss_url: string; label: string }
+type PendingOperation = Pick<AnimeFollowRssChange, 'operation_id' | 'rule_id'>
+const storageKey = (ruleId: number) => `anime-follow:rss-change:${ruleId}`
 
-export function RssSelectionModal({ subscription, onClose, onConfirm }: { subscription: AnimeFollowSubscription; onClose: () => void; onConfirm: (selection: LocalRssSelection) => void }) {
+function readOperation(ruleId: number): PendingOperation | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(storageKey(ruleId)) ?? 'null')
+    return value?.rule_id === ruleId && typeof value.operation_id === 'string' && value.operation_id.trim()
+      ? { operation_id: value.operation_id, rule_id: ruleId } : null
+  } catch { return null }
+}
+
+function rememberOperation(ruleId: number, operation: PendingOperation | null) {
+  try {
+    if (operation) sessionStorage.setItem(storageKey(ruleId), JSON.stringify({ operation_id: operation.operation_id, rule_id: ruleId }))
+    else sessionStorage.removeItem(storageKey(ruleId))
+  } catch { /* Storage can be unavailable; the open modal still retains the operation. */ }
+}
+
+export function RssSelectionModal({ subscription, onClose, onConfirmed }: { subscription: AnimeFollowSubscription; onClose: () => void; onConfirmed: (result: AnimeFollowRssChange) => void }) {
   const [mode, setMode] = useState<'search' | 'manual'>('search')
   const [term, setTerm] = useState(subscription.title)
   const [request, setRequest] = useState({ term: subscription.title, attempt: 0 })
@@ -25,7 +41,29 @@ export function RssSelectionModal({ subscription, onClose, onConfirm }: { subscr
   const [subtitle, setSubtitle] = useState('')
   const [selection, setSelection] = useState<AnimeFollowCandidate | null>(null)
   const [manualUrl, setManualUrl] = useState('')
-  const [confirming, setConfirming] = useState(false)
+  const [parser, setParser] = useState<AnimeFollowRssParser>('mikan')
+  const [operation, setOperation] = useState<PendingOperation | null>(() => readOperation(subscription.rule_id))
+  const [preview, setPreview] = useState<AnimeFollowRssChange | null>(null)
+  const [unresolved, setUnresolved] = useState(Boolean(operation))
+  const [previewing, setPreviewing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [operationError, setOperationError] = useState<string | null>(null)
+  const previewController = useRef<AbortController | null>(null)
+  const searchController = useRef<AbortController | null>(null)
+  const actionLock = useRef(false)
+  const confirmStarted = useRef(Boolean(operation))
+  const mounted = useRef(true)
+  const locked = previewing || saving || unresolved
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      previewController.current?.abort()
+      searchController.current?.abort()
+      // Confirmation is deliberately not aborted or automatically replayed.
+    }
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -44,12 +82,12 @@ export function RssSelectionModal({ subscription, onClose, onConfirm }: { subscr
 
   useEffect(() => {
     const controller = new AbortController()
+    searchController.current = controller
     setItems([])
     setSelection(null)
     setResolution('')
     setSubtitle('')
     setError(null)
-    setConfirming(false)
     if (mode !== 'search' || !providers.includes(site) || !request.term.trim()) {
       setLoading(false)
       return () => controller.abort()
@@ -63,34 +101,115 @@ export function RssSelectionModal({ subscription, onClose, onConfirm }: { subscr
     return () => controller.abort()
   }, [mode, providers, request, site])
 
-  const rssUrl = mode === 'manual' ? manualUrl.trim() : selection?.rss_url ?? ''
-  let validUrl = false
-  try { validUrl = ['https:', 'http:'].includes(new URL(rssUrl).protocol) } catch { /* Input is not yet a URL. */ }
-  const chosen = { rss_url: rssUrl, label: mode === 'manual' ? '手动 RSS' : [selection?.title, selection?.group, selection?.resolution, selection?.subtitle].filter(Boolean).join(' · ') }
-  const visible = items.filter(item => (!resolution || (item.resolution || '未知') === resolution) && (!subtitle || (item.subtitle || '未知') === subtitle))
-
-  function changeMode(next: 'search' | 'manual') {
-    setMode(next)
-    setConfirming(false)
+  function invalidate(clearItems = false) {
+    if (actionLock.current || confirmStarted.current) return false
+    searchController.current?.abort()
+    previewController.current?.abort()
+    setLoading(false)
     setSelection(null)
+    setPreview(null)
+    setOperation(null)
+    setOperationError(null)
+    rememberOperation(subscription.rule_id, null)
+    if (clearItems) setItems([])
+    return true
   }
 
-  return <FollowModal title={`替换 RSS · ${subscription.title}`} description="本轮仅搜索并选择候选，不会保存、修改当前订阅或触发下载。关闭页面后本地选择会丢失。" onClose={onClose}>
-    <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-800">当前第 {subscription.season} 季 · {subscription.group || '字幕组未知'}。季绑定及历史记录保持原样；真正换源尚未开放。</p>
-    <div aria-label="RSS 选择方式" className="mb-4 flex flex-wrap gap-2">{([['search', '搜索字幕组'], ['manual', '手动粘贴 RSS 链接']] as const).map(([value, label]) => <Button key={value} type="button" aria-pressed={mode === value} variant={mode === value ? 'default' : 'outline'} onClick={() => changeMode(value)} className="h-11">{label}</Button>)}</div>
-    {mode === 'manual' ? <div><label htmlFor="follow-manual-rss" className="mb-2 block text-sm font-medium">RSS 链接</label><input id="follow-manual-rss" type="url" value={manualUrl} onChange={event => { setManualUrl(event.target.value); setConfirming(false) }} placeholder="https://…" className={control} /><p className="mt-2 text-xs text-slate-500">仅接受 HTTP / HTTPS 地址，不会请求或保存该链接。</p></div> : <div className="space-y-4">
-      <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={event => { event.preventDefault(); if (term.trim()) setRequest(current => ({ term: term.trim(), attempt: current.attempt + 1 })) }}>
-        <div className="sm:w-32"><label htmlFor="follow-rss-site" className="mb-2 block text-xs font-medium">搜索站点</label><select id="follow-rss-site" value={site} disabled={!providers.length} onChange={event => setSite(event.target.value)} className={control}>{!providers.length && <option value="mikan">加载站点…</option>}{providers.map(provider => <option key={provider}>{provider}</option>)}</select></div>
-        <div className="flex-1"><label htmlFor="follow-rss-term" className="mb-2 block text-xs font-medium">番剧名称</label><input id="follow-rss-term" type="search" value={term} onChange={event => setTerm(event.target.value)} className={control} /></div>
-        <Button type="submit" disabled={!term.trim() || !providers.length} className="h-11"><Search aria-hidden="true" className="mr-2 h-4 w-4" />搜索</Button>
-      </form>
-      {providerError && <p role="alert" className="text-sm text-rose-700">{providerError}<Button type="button" variant="outline" onClick={() => setProviderAttempt(value => value + 1)} className="ml-3 h-11">重试站点</Button></p>}
-      <div className="grid grid-cols-2 gap-3">{([['resolution', '分辨率', resolution, setResolution], ['subtitle', '字幕', subtitle, setSubtitle]] as const).map(([field, label, value, setValue]) => <div key={field}><label htmlFor={`follow-rss-${field}`} className="mb-2 block text-xs font-medium">{label}</label><select id={`follow-rss-${field}`} value={value} onChange={event => { setValue(event.target.value); setSelection(null); setConfirming(false) }} className={control}><option value="">全部</option>{[...new Set(items.map(item => item[field] || '未知'))].sort().map(option => <option key={option}>{option}</option>)}</select></div>)}</div>
-      <div aria-live="polite" aria-busy={loading} className="max-h-72 space-y-2 overflow-y-auto">
-        {loading ? <p role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />正在搜索候选…</p> : error ? <p role="alert" className="text-sm text-rose-700">{error}<Button type="button" variant="outline" onClick={() => setRequest(current => ({ ...current, attempt: current.attempt + 1 }))} className="ml-3 h-11">重试</Button></p> : providers.length > 0 && !visible.length ? <p className="py-8 text-center text-sm text-slate-500">没有符合条件的候选，调整名称、站点或筛选，也可手动输入 RSS。</p> : visible.map((item, index) => <button key={`${item.candidate_ref}:${index}`} type="button" aria-pressed={selection === item} onClick={() => { setSelection(item); setConfirming(false) }} className={cn('w-full rounded-lg border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500', selection === item ? 'border-slate-900 bg-slate-100' : 'border-slate-200 hover:bg-slate-50')}><span className="block break-words text-sm font-semibold">{item.title} · 第 {item.season} 季</span><span className="mt-1 block break-words text-xs text-slate-500">{[item.group || '字幕组未知', item.resolution, item.subtitle, item.source].filter(Boolean).join(' · ')}{item.subscribed ? ' · 已有订阅' : ''}</span></button>)}
-      </div>
-    </div>}
-    {confirming && <div role="status" className="mt-5 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><h3 className="font-semibold">确认仅在本地选择此 RSS？</h3><p className="break-words">{chosen.label}</p><p className="break-all text-xs">{chosen.rss_url}</p><p>尚未保存。确认不会替换当前 RSS，也不会创建订阅。</p></div>}
-    <div className="mt-5 flex flex-wrap justify-end gap-3"><Button type="button" variant="outline" onClick={onClose} className="h-11">取消</Button><Button type="button" disabled={!validUrl || loading} onClick={() => { if (!validUrl) return; if (confirming) onConfirm(chosen); else setConfirming(true) }} className="h-11">{confirming ? '确认本地选择（未保存）' : '预览选择'}</Button></div>
+  function close() {
+    if (actionLock.current) {
+      setOperationError(saving ? '正在保存，请等待结果后关闭。' : '正在生成预览，请等待结果后关闭。')
+      return
+    }
+    // Closing only hides the dialog; an unresolved operation remains recoverable.
+    onClose()
+  }
+
+  const rssUrl = manualUrl.trim()
+  let validUrl = false
+  try { validUrl = ['https:', 'http:'].includes(new URL(rssUrl).protocol) } catch { /* Input is not yet a URL. */ }
+  const canPreview = mode === 'manual' ? validUrl : Boolean(selection?.candidate_ref && term.trim() === request.term.trim())
+  const visible = items.filter(item => (!resolution || (item.resolution || '未知') === resolution) && (!subtitle || (item.subtitle || '未知') === subtitle))
+
+  async function createPreview() {
+    if (actionLock.current || confirmStarted.current || !canPreview || loading) return
+    actionLock.current = true
+    setPreviewing(true)
+    setOperationError(null)
+    const controller = new AbortController()
+    previewController.current = controller
+    try {
+      const body = mode === 'manual' ? { rss_url: rssUrl, parser } : { candidate_ref: selection!.candidate_ref }
+      const result = await previewAnimeFollowRss(subscription.rule_id, body, controller.signal)
+      if (controller.signal.aborted || !mounted.current) return
+      if (result.rule_id !== subscription.rule_id || !result.operation_id || result.status !== 'PREVIEW') throw new Error('预览响应不匹配，请重新预览。')
+      setPreview(result)
+      setOperation(result)
+      rememberOperation(subscription.rule_id, result)
+    } catch (cause) {
+      if (!controller.signal.aborted && mounted.current) setOperationError(getJavaErrorMessage(cause) ?? 'RSS 预览失败。')
+    } finally {
+      actionLock.current = false
+      if (mounted.current) setPreviewing(false)
+    }
+  }
+
+  async function confirm() {
+    if (actionLock.current || !operation) return
+    actionLock.current = true
+    confirmStarted.current = true
+    setSaving(true)
+    setUnresolved(true)
+    setOperationError(null)
+    rememberOperation(subscription.rule_id, operation)
+    try {
+      const result = await confirmAnimeFollowRss(operation.operation_id)
+      if (result.rule_id === subscription.rule_id && result.operation_id === operation.operation_id && result.status === 'CANCELLED') {
+        rememberOperation(subscription.rule_id, null)
+        confirmStarted.current = false
+        if (mounted.current) {
+          setUnresolved(false)
+          setOperation(null)
+          setPreview(null)
+          setOperationError(result.message || '原规则已变化，请重新预览。')
+        }
+        return
+      }
+      if (result.rule_id !== subscription.rule_id || result.operation_id !== operation.operation_id || result.status !== 'CONFIRMED') throw new Error(result.message || '保存结果暂未确认。')
+      rememberOperation(subscription.rule_id, null)
+      if (mounted.current) onConfirmed(result)
+    } catch (cause) {
+      if (mounted.current) setOperationError(`${getJavaErrorMessage(cause) ?? '保存结果未知。'} 请重新确认同一操作，不要新建预览。`)
+    } finally {
+      actionLock.current = false
+      if (mounted.current) setSaving(false)
+    }
+  }
+
+  return <FollowModal title={`替换 RSS · ${subscription.title}`} description="先预览服务器解析结果，再确认保存。关闭弹窗不会撤销已发送的保存请求。" onClose={close}>
+    <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-800">当前第 {subscription.season} 季 · {subscription.group || '字幕组未知'} · {subscription.current_enabled ? '启用' : '停用'}。仅替换 RSS 来源，保留规则 ID、TMDB 季绑定、集数偏移、历史记录及原启用状态。</p>
+    <fieldset disabled={locked} className="min-w-0 space-y-4">
+      <legend className="sr-only">RSS 来源</legend>
+      <div aria-label="RSS 选择方式" className="mb-4 flex flex-wrap gap-2">{([['search', '搜索字幕组'], ['manual', '手动粘贴 RSS 链接']] as const).map(([value, label]) => <Button key={value} type="button" disabled={locked} aria-pressed={mode === value} variant={mode === value ? 'default' : 'outline'} onClick={() => { if (value !== mode && invalidate(true)) setMode(value) }} className="h-11">{label}</Button>)}</div>
+      {mode === 'manual' ? <div>
+        <label htmlFor="follow-manual-rss" className="mb-2 block text-sm font-medium">RSS 链接</label><input id="follow-manual-rss" type="url" value={manualUrl} onChange={event => { if (invalidate()) setManualUrl(event.target.value) }} placeholder="https://…" className={control} />
+        <label htmlFor="follow-rss-parser" className="mb-2 mt-3 block text-sm font-medium">解析方式</label><select id="follow-rss-parser" value={parser} onChange={event => { if (invalidate()) setParser(event.target.value as AnimeFollowRssParser) }} className={control}><option value="mikan">Mikan</option><option value="parser">通用</option></select>
+        <p className="mt-2 text-xs text-slate-500">仅接受 HTTP / HTTPS 地址；填写时不会自动访问链接，点击预览后由服务器处理。</p>
+      </div> : <div className="space-y-4">
+        <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={event => { event.preventDefault(); if (term.trim() && invalidate(true)) setRequest(current => ({ term: term.trim(), attempt: current.attempt + 1 })) }}>
+          <div className="sm:w-32"><label htmlFor="follow-rss-site" className="mb-2 block text-xs font-medium">搜索站点</label><select id="follow-rss-site" value={site} disabled={locked || !providers.length} onChange={event => { if (invalidate(true)) setSite(event.target.value) }} className={control}>{!providers.length && <option value="mikan">加载站点…</option>}{providers.map(provider => <option key={provider}>{provider}</option>)}</select></div>
+          <div className="flex-1"><label htmlFor="follow-rss-term" className="mb-2 block text-xs font-medium">番剧名称</label><input id="follow-rss-term" type="search" value={term} onChange={event => { if (invalidate(true)) setTerm(event.target.value) }} className={control} /></div>
+          <Button type="submit" disabled={locked || !term.trim() || !providers.length} className="h-11"><Search aria-hidden="true" className="mr-2 h-4 w-4" />搜索</Button>
+        </form>
+        {providerError && <p role="alert" className="text-sm text-rose-700">{providerError}<Button type="button" variant="outline" onClick={() => { if (invalidate(true)) setProviderAttempt(value => value + 1) }} className="ml-3 h-11">重试站点</Button></p>}
+        <div className="grid grid-cols-2 gap-3">{([['resolution', '分辨率', resolution, setResolution], ['subtitle', '字幕', subtitle, setSubtitle]] as const).map(([field, label, value, setValue]) => <div key={field}><label htmlFor={`follow-rss-${field}`} className="mb-2 block text-xs font-medium">{label}</label><select id={`follow-rss-${field}`} value={value} onChange={event => { if (invalidate()) setValue(event.target.value) }} className={control}><option value="">全部</option>{[...new Set(items.map(item => item[field] || '未知'))].sort().map(option => <option key={option}>{option}</option>)}</select></div>)}</div>
+        <div aria-live="polite" aria-busy={loading} className="max-h-72 space-y-2 overflow-y-auto">
+          {loading ? <p role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />正在搜索候选…</p> : error ? <p role="alert" className="text-sm text-rose-700">{error}<Button type="button" variant="outline" onClick={() => { if (invalidate(true)) setRequest(current => ({ ...current, attempt: current.attempt + 1 })) }} className="ml-3 h-11">重试</Button></p> : providers.length > 0 && !visible.length ? <p className="py-8 text-center text-sm text-slate-500">没有符合条件的候选，调整名称、站点或筛选，也可手动输入 RSS。</p> : visible.map((item, index) => <button key={`${item.candidate_ref}:${index}`} type="button" disabled={locked || !item.candidate_ref} aria-pressed={selection === item} onClick={() => { if (invalidate()) setSelection(item) }} className={cn('w-full rounded-lg border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500', selection === item ? 'border-slate-900 bg-slate-100' : 'border-slate-200 hover:bg-slate-50')}><span className="block break-words text-sm font-semibold">{item.title} · 第 {item.season} 季</span><span className="mt-1 block break-words text-xs text-slate-500">{[item.group || '字幕组未知', item.resolution, item.subtitle, item.source].filter(Boolean).join(' · ')}{item.subscribed ? ' · 已有订阅' : ''}</span></button>)}
+        </div>
+      </div>}
+    </fieldset>
+    {preview && <div role="status" className="mt-5 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><h3 className="font-semibold">服务器预览 · 确认后保存</h3><p className="break-words">字幕组：{preview.group || '未知'}</p><p className="break-all text-xs">{preview.rss_url}</p>{preview.message && <p>{preview.message}</p>}</div>}
+    {unresolved && <p role="status" className="mt-4 break-words text-sm text-amber-800">保存结果待确认。已保留操作 {operation?.operation_id}；可重新确认同一操作，关闭后重新打开也可继续。</p>}
+    {operationError && <p role="alert" className="mt-4 text-sm text-rose-700">{operationError}</p>}
+    <div className="mt-5 flex flex-wrap justify-end gap-3"><Button type="button" variant="outline" disabled={previewing || saving} onClick={close} className="h-11">关闭</Button><Button type="button" disabled={previewing || saving || (!operation && (!canPreview || loading))} onClick={() => { if (operation) void confirm(); else void createPreview() }} className="h-11">{saving ? '正在保存…' : previewing ? '正在预览…' : unresolved ? '重新确认同一操作' : operation ? '确认保存 RSS' : '预览 RSS'}</Button></div>
   </FollowModal>
 }

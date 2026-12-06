@@ -13,7 +13,7 @@ import {
   isInProgress, isSuspectedStale, isTracking, matchesFollowFilter, matchesWeekday, needsAttention,
   stageCopy, taskStatusCopy, type FollowFilter, type WeekdayFilter,
 } from './follow-state'
-import { RssSelectionModal, type LocalRssSelection } from './rss-selection-modal'
+import { RssSelectionModal } from './rss-selection-modal'
 
 const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2'
 const filters: Array<[FollowFilter, string]> = [
@@ -35,7 +35,7 @@ function tabKeys(event: KeyboardEvent<HTMLDivElement>) {
   tabs[next]?.click()
 }
 
-function SubscriptionCard({ item, stale, onHistory, onRss, localSelection }: { item: AnimeFollowSubscription; stale: boolean; onHistory: () => void; onRss: () => void; localSelection?: LocalRssSelection }) {
+function SubscriptionCard({ item, stale, onHistory, onRss }: { item: AnimeFollowSubscription; stale: boolean; onHistory: () => void; onRss: () => void }) {
   const received = item.history.find(event => event.episode === item.received_episode)
   const receivedPending = item.received_episode !== null && received?.status !== 'SUCCEEDED'
   const progressKnown = item.delivered_count !== null && item.total_episodes !== null && item.total_episodes > 0
@@ -50,7 +50,6 @@ function SubscriptionCard({ item, stale, onHistory, onRss, localSelection }: { i
       {progressKnown && <progress aria-label={`${item.title}已入库集数`} value={item.delivered_count ?? 0} max={item.total_episodes ?? 1} className="block h-1.5 w-full accent-emerald-600" />}
       <p className="text-xs text-slate-500">{item.delivered_count === null ? '历史入库未知' : item.delivered_count > 0 ? `最高成功集号 ${episodeLabel(item.delivered_episode)}` : '尚无成功入库'}</p>
       <FollowTimes airedAt={item.last_aired_at} airDate={item.last_air_date} receivedAt={item.last_received_at} delay={item.delay_minutes} />
-      {localSelection && <p className="break-words rounded-lg bg-amber-50 p-2 text-xs leading-5 text-amber-800">本地已选：{localSelection.label} · 未保存，当前 RSS 未改变</p>}
       <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={onHistory} className="h-11 rounded-lg">更新记录</Button><Button type="button" variant="ghost" onClick={onRss} className="h-11 rounded-lg">替换 RSS</Button></div>
     </div>
   </article>
@@ -66,7 +65,6 @@ export function AnimeFollowPage() {
   const [search, setSearch] = useState('')
   const [activityTab, setActivityTab] = useState<'active' | 'history'>('active')
   const [modal, setModal] = useState<{ kind: 'history' | 'rss'; subscription: AnimeFollowSubscription } | null>(null)
-  const [localSelections, setLocalSelections] = useState<Record<number, LocalRssSelection>>({})
   const [notice, setNotice] = useState<string | null>(null)
   const calendarRef = useRef<HTMLElement>(null)
   const today = new Date().getDay() || 7
@@ -123,7 +121,7 @@ export function AnimeFollowPage() {
         <div aria-label="订阅状态筛选" className="mt-2 flex flex-wrap gap-2 border-t border-slate-100 pt-4">{filters.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={cn('min-h-11 rounded-lg border px-3 py-2 text-xs font-medium', focus, filter === value ? 'border-slate-700 bg-slate-100 text-slate-950' : 'border-slate-200 text-slate-500 hover:bg-slate-50')}>{label}</button>)}</div>
         <div id="follow-calendar-cards" role="tabpanel" aria-labelledby={`follow-day-${day}`} className="mt-4" tabIndex={0}>
           <p aria-live="polite" className="mb-4 text-xs text-slate-500">显示 {visible.length} / {subscriptions.length} 条订阅</p>
-          {!visible.length ? <div className="py-12 text-center text-sm text-slate-500"><p>{!subscriptions.length ? '暂无追更规则。' : '当前星期或筛选下暂无订阅。'}</p>{subscriptions.length > 0 && <Button type="button" variant="outline" onClick={() => { setDay('ALL'); setFilter('ALL'); setSearch('') }} className="mt-4 h-11">查看全部订阅（含星期未知）</Button>}</div> : <div className="grid gap-4 xl:grid-cols-2">{visible.map(item => <SubscriptionCard key={item.rule_id} item={item} stale={isSuspectedStale(item, generatedAt)} localSelection={localSelections[item.rule_id]} onHistory={() => setModal({ kind: 'history', subscription: item })} onRss={() => setModal({ kind: 'rss', subscription: item })} />)}</div>}
+          {!visible.length ? <div className="py-12 text-center text-sm text-slate-500"><p>{!subscriptions.length ? '暂无追更规则。' : '当前星期或筛选下暂无订阅。'}</p>{subscriptions.length > 0 && <Button type="button" variant="outline" onClick={() => { setDay('ALL'); setFilter('ALL'); setSearch('') }} className="mt-4 h-11">查看全部订阅（含星期未知）</Button>}</div> : <div className="grid gap-4 xl:grid-cols-2">{visible.map(item => <SubscriptionCard key={item.rule_id} item={item} stale={isSuspectedStale(item, generatedAt)} onHistory={() => setModal({ kind: 'history', subscription: item })} onRss={() => setModal({ kind: 'rss', subscription: item })} />)}</div>}
         </div>
       </section>
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
@@ -137,6 +135,6 @@ export function AnimeFollowPage() {
       </div>
     </>}
     {modal?.kind === 'history' && <FollowHistory subscription={modal.subscription} onClose={() => setModal(null)} />}
-    {modal?.kind === 'rss' && <RssSelectionModal key={modal.subscription.rule_id} subscription={modal.subscription} onClose={() => setModal(null)} onConfirm={selection => { setLocalSelections(current => ({ ...current, [modal.subscription.rule_id]: selection })); setNotice(`已在本地选择「${modal.subscription.title}」的 RSS：${selection.label}。未保存，当前订阅未改变，也未触发下载。`); setModal(null) }} />}
+    {modal?.kind === 'rss' && <RssSelectionModal key={modal.subscription.rule_id} subscription={modal.subscription} onClose={() => setModal(null)} onConfirmed={result => { setNotice(`「${modal.subscription.title}」的 RSS 已保存。${result.message ?? ''}`); setModal(null); setAttempt(value => value + 1) }} />}
   </PageContainer></div>
 }

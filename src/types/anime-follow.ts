@@ -72,3 +72,18 @@ export type AnimeFollowOverview = {
   generated_at: string
   average_delay_minutes: number | null
 }
+
+export type AnimeFollowRssParser = 'mikan' | 'tmdb' | 'parser'
+
+export type AnimeFollowRssPreviewRequest =
+  | { candidate_ref: string }
+  | { rss_url: string; parser: AnimeFollowRssParser }
+
+export type AnimeFollowRssChange = {
+  operation_id: string
+  rule_id: number
+  status: 'PREVIEW' | 'CONFIRMED' | 'CANCELLED'
+  rss_url: string
+  group: string | null
+  message: string | null
+}

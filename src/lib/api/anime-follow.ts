@@ -1,6 +1,6 @@
 import { getJavaErrorMessage, isJavaRequestCanceledError, javaApiClient } from '@/lib/java-api'
 import type { JavaApiResponse } from '@/types/anime'
-import type { AnimeFollowOverview, AnimeFollowSearchResult, AnimeFollowSubscriptionResult } from '@/types/anime-follow'
+import type { AnimeFollowOverview, AnimeFollowRssChange, AnimeFollowRssPreviewRequest, AnimeFollowSearchResult, AnimeFollowSubscriptionResult } from '@/types/anime-follow'
 
 export function getAnimeFollowOverview(signal?: AbortSignal): Promise<AnimeFollowOverview> {
   return request(
@@ -47,5 +47,21 @@ export function subscribeAnimeFollow(candidateRef: string, signal?: AbortSignal)
       candidate_ref: candidateRef,
     }, { signal }),
     '创建订阅失败，请稍后重试。',
+  )
+}
+
+export function previewAnimeFollowRss(ruleId: number, body: AnimeFollowRssPreviewRequest, signal?: AbortSignal): Promise<AnimeFollowRssChange> {
+  return request(
+    () => javaApiClient.post<JavaApiResponse<AnimeFollowRssChange>>(`${base}/rules/${ruleId}/rss/preview`, body, { signal }),
+    'RSS 预览失败，请稍后重试。',
+  )
+}
+
+// A confirmation may already have reached the server when its response is lost.
+// Retry only this operation ID; closing the UI must not abort or replay it.
+export function confirmAnimeFollowRss(operationId: string): Promise<AnimeFollowRssChange> {
+  return request(
+    () => javaApiClient.post<JavaApiResponse<AnimeFollowRssChange>>(`${base}/rss-changes/${encodeURIComponent(operationId)}/confirm`),
+    '保存结果暂未确认，请重新确认同一操作。',
   )
 }
