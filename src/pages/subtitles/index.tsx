@@ -82,7 +82,7 @@ type LastUploadResult = {
 
 const demoToastMessage = '演示模式：当前仅展示前端搜索与选择交互'
 const supportedSubtitleUploadExtensions = ['srt', 'ass', 'sup', 'ssa', 'vtt', 'zip', 'rar', '7z']
-const subtitleLogPollIntervalMs = 2000
+const subtitleLogPollIntervalMs = 5000
 const subtitleListPollIntervalMs = 5000
 const subtitleLogStageLabels: Record<string, string> = {
   created: '已创建',
@@ -91,11 +91,14 @@ const subtitleLogStageLabels: Record<string, string> = {
   planning: '规划文件',
   uploading: '上传中',
   uploaded: '已上传',
-  refreshing_as: '刷新 AS',
-  waiting_for_as: '等待 AS',
+  refreshing_as: '刷新 SmartStrm',
+  waiting_for_as: '等待识别',
+  waiting_for_emby: '等待 Emby 识别',
+  emby_pending: 'Emby 待确认',
+  completed: '字幕已可用',
   failed: '失败',
 }
-const subtitleTerminalLogStages = new Set(['waiting_for_as', 'failed'])
+const subtitleTerminalLogStages = new Set(['waiting_for_as', 'completed', 'failed'])
 
 const processStatusMeta: Record<
   ProcessStatus,
@@ -106,12 +109,12 @@ const processStatusMeta: Record<
   }
 > = {
   mounted: {
-    label: '等待 AS',
+    label: '等待确认',
     badgeClassName: 'bg-emerald-50 text-emerald-700',
     dotClassName: 'bg-emerald-500',
   },
   uploaded: {
-    label: '已上传',
+    label: '字幕已可用',
     badgeClassName: 'bg-emerald-50 text-emerald-700',
     dotClassName: 'bg-emerald-500',
   },
@@ -225,6 +228,8 @@ function mapUploadStatus(status: SubtitleUploadResponse['status']): ProcessStatu
   if (status === 'FAILED') {
     return 'failed'
   }
+
+  if (status === 'SUCCEEDED') return 'uploaded'
 
   if (status === 'WAITING_FOR_AS') {
     return 'mounted'
@@ -797,7 +802,11 @@ function UploadResultSummary({
           目标目录：{response.target_path}
         </p>
         <p className="mt-1 text-xs text-emerald-700/90">
-          已上传 {response.files.length} 个字幕文件，尝试提交 AS 刷新，结果见日志。
+          {response.status === 'SUCCEEDED'
+            ? `${response.files.length} 个字幕已由 Emby 识别且可读。`
+            : response.stage === 'emby_pending'
+              ? `${response.error_message || 'Emby 尚未确认对应外部字幕'}；每分钟继续只读检查，不重复上传或刷新。`
+              : '字幕已上传，等待 Emby 识别；前 60 秒每 5 秒检查一次。'}
         </p>
       </div>
     )
@@ -936,7 +945,7 @@ export function SubtitleManagePage() {
   }, [])
 
   const hasProcessingUploads = recentProcessRecords.some(
-    (record) => record.status === 'matching',
+    (record) => record.status === 'matching' || record.status === 'mounted',
   )
 
   useEffect(() => {
@@ -985,7 +994,8 @@ export function SubtitleManagePage() {
         setSystemLogRecords(logs)
         setSystemLogError(null)
         setSystemLogStatus(logs.length > 0 ? 'success' : 'empty')
-        shouldContinuePolling = upload.status === 'PROCESSING'
+        shouldContinuePolling = upload.status === 'PROCESSING' ||
+          (upload.status === 'WAITING_FOR_AS' && ['waiting_for_emby', 'emby_pending'].includes(upload.stage))
       } catch (error) {
         if (canceled) {
           return

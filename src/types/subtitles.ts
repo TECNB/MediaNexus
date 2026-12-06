@@ -3,6 +3,7 @@ export type SubtitleUploadStatus = 'idle' | 'submitting' | 'success' | 'error'
 export type SubtitleUploadTaskStatus =
   | 'PROCESSING'
   | 'WAITING_FOR_AS'
+  | 'SUCCEEDED'
   | 'FAILED'
   | string
 

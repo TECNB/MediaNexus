@@ -135,9 +135,9 @@ const adminQuickLinks: AdminQuickLink[] = [
     url: 'http://107.172.224.11:8095',
   },
   {
-    description: '动漫订阅管理', icon: Film, id: 'ani-rss', label: 'Ani-RSS',
+    description: '动漫追更订阅管理', icon: Film, id: 'autobangumi', label: 'AutoBangumi',
     tone: 'bg-orange-50 text-orange-700 ring-orange-200',
-    url: 'http://107.172.46.215:7789/',
+    url: 'http://170.9.22.35:7892/',
   },
 ]
 

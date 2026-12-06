@@ -9,11 +9,7 @@ import { ReleaseReviewBadges, ReleaseReviewDetails } from '@/components/resource
 import { ReleaseComparisonProgress } from '@/components/resources/release-comparison-progress'
 import { isReleaseSelectionDisabled, requiresUnverifiedRisk, unverifiedReleaseWarning } from '@/lib/release-selection'
 import { Button } from '@/components/ui/button'
-import {
-  AnimeCard,
-  type AnimeCardLoadStatus,
-  type AnimeCardSubscribeStatus,
-} from '@/components/resources/anime-card'
+import { AnimeFollowSearch } from '@/components/resources/anime-follow-search'
 import {
   AnimeModeSwitch,
   type AnimeResourceMode,
@@ -30,12 +26,6 @@ import {
 import { SearchBar } from '@/components/resources/search-bar'
 import { SearchHistory } from '@/components/resources/search-history'
 import { ReleaseSourceSwitch } from '@/components/resources/release-source-switch'
-import {
-  getAnimeSubtitleGroups,
-  previewAnimeSubscription,
-  searchAnime,
-  subscribeAnime,
-} from '@/lib/api/anime'
 import {
   listMovieMagnetIngestTasks,
   listSeriesMagnetIngestTasks,
@@ -64,11 +54,6 @@ import { useAuth } from '@/lib/use-auth'
 import { formatElapsedMessage, useElapsedNow } from '@/lib/use-elapsed-time'
 import { cn } from '@/lib/utils'
 import type {
-  AnimeSearchItem,
-  AnimeSubtitleGroup,
-  AnimeSubscriptionPreview,
-} from '@/types/anime'
-import type {
   MagnetIngestTaskStatus,
   MovieMagnetIngestTask,
   SeriesMagnetIngestTask,
@@ -85,7 +70,7 @@ import type {
 } from '@/types/resources'
 
 type NonAnimeSearchableCategory = Exclude<ResourceCategoryValue, 'anime'>
-type ResourceSearchResultItem = SearchableResourceItem | AnimeSearchItem
+type ResourceSearchResultItem = SearchableResourceItem
 
 type ResourceSearchStatus = 'idle' | 'loading' | 'success' | 'empty' | 'error'
 type RecentIngestStatus = 'idle' | 'loading' | 'success' | 'empty' | 'error'
@@ -108,22 +93,6 @@ type SeriesSeasonLoadState = {
   message: string | null
 }
 
-type AnimeGroupsState = {
-  status: AnimeCardLoadStatus
-  groups: AnimeSubtitleGroup[]
-  message: string | null
-}
-
-type AnimePreviewState = {
-  status: AnimeCardLoadStatus
-  preview: AnimeSubscriptionPreview | null
-  message: string | null
-}
-
-type AnimeSubscribeState = {
-  status: AnimeCardSubscribeStatus
-  message: string | null
-}
 
 type RecentIngestSummary = {
   taskId: string
@@ -242,11 +211,11 @@ const animeResourceModeCopy: Record<
     },
   },
   'follow-subscription': {
-    description: '选择字幕组，通过 Ani-RSS 订阅后续更新。',
+    description: '搜索番剧，筛选发布版本并创建追番订阅。',
     search: {
       placeholder: '搜索动漫名称…',
       idleTitle: '输入动漫名称开始搜索',
-      idleDescription: '选择字幕组后可通过 Ani-RSS 订阅后续更新。',
+      idleDescription: '选择发布版本，确认后创建追番订阅。',
       loadingTitle: '正在搜索动漫…',
       loadingDescription: '正在获取 Mikan 搜索结果。',
       emptyTitle: '没有搜索结果',
@@ -270,22 +239,9 @@ const categorySearchHandlers: Record<
   variety: async (term, signal) => searchSeries(term, signal),
 }
 
-const animeModeSearchHandlers: Record<
-  AnimeResourceMode,
-  (term: string, signal?: AbortSignal) => Promise<ResourceSearchResultItem[]>
-> = {
-  'season-ingest': async (term, signal) => searchSeries(term, signal),
-  'follow-subscription': async (term, signal) => searchAnime(term, signal),
-}
 
 const DEFAULT_ANIME_RESOURCE_MODE: AnimeResourceMode = 'season-ingest'
 
-
-function isAnimeSearchItem(
-  item: ResourceSearchResultItem,
-): item is AnimeSearchItem {
-  return 'source_url' in item
-}
 
 function isSeriesSearchItem(
   item: SearchableResourceItem,
@@ -312,9 +268,6 @@ function getMediaIngestKey(item: SearchableResourceItem) {
     : getMovieIngestKey(item)
 }
 
-function getAnimeCardKey(item: AnimeSearchItem) {
-  return item.id
-}
 
 function getTaskRoute(mediaType: RecentIngestMediaType, taskId: string) {
   return `/tasks/${mediaType}/${encodeURIComponent(taskId)}`
@@ -587,6 +540,7 @@ export function ResourceSearchPage() {
   const [animeResourceMode, setAnimeResourceMode] =
     useState<AnimeResourceMode>(DEFAULT_ANIME_RESOURCE_MODE)
   const [searchText, setSearchText] = useState('')
+  const [animeFollowRequest, setAnimeFollowRequest] = useState<{ term: string; id: number } | null>(null)
   const [searchHistory, setSearchHistory] = useState<
     ResourceSearchHistoryEntry[]
   >([])
@@ -614,18 +568,6 @@ export function ResourceSearchPage() {
     item: null,
     message: null,
   })
-  const [animeGroupsStates, setAnimeGroupsStates] = useState<
-    Record<string, AnimeGroupsState>
-  >({})
-  const [animePreviewStates, setAnimePreviewStates] = useState<
-    Record<string, AnimePreviewState>
-  >({})
-  const [animeGroupSelections, setAnimeGroupSelections] = useState<
-    Record<string, string>
-  >({})
-  const [animeSubscribeStates, setAnimeSubscribeStates] = useState<
-    Record<string, AnimeSubscribeState>
-  >({})
   const [autoReleaseConfirmation, setAutoReleaseConfirmation] =
     useState<AutoReleaseConfirmation | null>(null)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
@@ -637,9 +579,6 @@ export function ResourceSearchPage() {
   const recommendationControllersRef = useRef(new Map<string, AbortController>())
   const seriesSeasonsControllerRef = useRef<AbortController | null>(null)
   const activeMediaIngestKeysRef = useRef<Set<string>>(new Set())
-  const activeAnimeSubscribeKeysRef = useRef<Set<string>>(new Set())
-  const animeCardsControllerRef = useRef<AbortController | null>(null)
-  const animePreviewRequestIdsRef = useRef<Record<string, number>>({})
 
   const resetSearchSession = useCallback(() => {
     latestRequestIdRef.current += 1
@@ -649,23 +588,16 @@ export function ResourceSearchPage() {
     activeRequestControllerRef.current = null
     seriesSeasonsControllerRef.current?.abort()
     seriesSeasonsControllerRef.current = null
-    animeCardsControllerRef.current?.abort()
-    animeCardsControllerRef.current = null
     activeMediaIngestKeysRef.current.clear()
-    activeAnimeSubscribeKeysRef.current.clear()
     setSearchState(createInitialSearchState())
     setSubmittedTerm('')
+    setAnimeFollowRequest(null)
     setMediaIngestStates({})
     setQualitySelections({})
     setSeriesSeasonSelections({})
     setSeriesSeasonOptions({})
     setSeriesSeasonLoadStates({})
-    setAnimeGroupsStates({})
-    setAnimePreviewStates({})
-    setAnimeGroupSelections({})
-    setAnimeSubscribeStates({})
     setAutoReleaseConfirmation(null)
-    animePreviewRequestIdsRef.current = {}
   }, [])
 
   const loadRecentIngestSummary = useCallback(() => {
@@ -762,8 +694,6 @@ export function ResourceSearchPage() {
       recommendationControllers.forEach(controller => controller.abort())
       activeRequestControllerRef.current?.abort()
       seriesSeasonsControllerRef.current?.abort()
-      animeCardsControllerRef.current?.abort()
-      animeCardsControllerRef.current = null
     }
   }, [])
 
@@ -801,6 +731,8 @@ export function ResourceSearchPage() {
         : animeResourceModeCopy[animeResourceMode].search
       : searchableCategoryCopy[category]
   const isSearching = searchState.status === 'loading'
+  const isAnimeFollowMode = releaseSource === 'prowlarr' && category === 'anime' &&
+    animeResourceMode === 'follow-subscription' && canUseAnimeSubscriptions
   const activeSearchPlaceholder = activeCategoryCopy.placeholder
   const hasActiveTimedIngest = Object.values(mediaIngestStates).some(
     (state) => state.status === 'loading' && typeof state.startedAt === 'number',
@@ -811,30 +743,38 @@ export function ResourceSearchPage() {
     runResourceSearch(searchText, releaseSource, category, animeResourceMode)
   }
 
+  function requestAnimeFollowSearch(term: string) {
+    const keyword = term.trim()
+    if (!keyword || !canUseAnimeSubscriptions) return
+    setAnimeFollowRequest(current => ({ term: keyword, id: (current?.id ?? 0) + 1 }))
+    if (userId !== null) {
+      setSearchHistory(addResourceSearchHistory(userId, {
+        keyword,
+        source: 'prowlarr',
+        category: 'anime',
+        animeMode: 'follow-subscription',
+      }))
+    }
+  }
+
   function runResourceSearch(
     searchValue: string,
     activeReleaseSource: ResourceReleaseSource,
     activeCategory: ResourceCategoryValue,
     activeAnimeResourceMode: AnimeResourceMode,
   ) {
-    if (searchState.status === 'loading') {
+    if (activeReleaseSource === 'quark') activeAnimeResourceMode = DEFAULT_ANIME_RESOURCE_MODE
+    if (activeCategory === 'anime' && activeAnimeResourceMode === 'follow-subscription') {
+      if (activeReleaseSource === 'prowlarr') requestAnimeFollowSearch(searchValue)
       return
     }
-    // Quark anime always uses the TV catalog and the shared seasonal workspace.
-    if (activeReleaseSource === 'quark') {
-      activeAnimeResourceMode = DEFAULT_ANIME_RESOURCE_MODE
-    }
-    if (
-      activeCategory === 'anime' &&
-      activeAnimeResourceMode === 'follow-subscription' &&
-      !canUseAnimeSubscriptions
-    ) {
+    if (searchState.status === 'loading') {
       return
     }
 
     const activeSearchHandler =
       activeCategory === 'anime'
-        ? animeModeSearchHandlers[activeAnimeResourceMode]
+        ? searchSeries
         : categorySearchHandlers[activeCategory]
     const activeCopy =
       activeCategory === 'anime'
@@ -852,8 +792,6 @@ export function ResourceSearchPage() {
     activeRequestControllerRef.current = null
     seriesSeasonsControllerRef.current?.abort()
     seriesSeasonsControllerRef.current = null
-    animeCardsControllerRef.current?.abort()
-    animeCardsControllerRef.current = null
 
     if (!keyword) {
       resetSearchSession()
@@ -877,18 +815,12 @@ export function ResourceSearchPage() {
     seriesSeasonsControllerRef.current = null
 
     activeMediaIngestKeysRef.current.clear()
-    activeAnimeSubscribeKeysRef.current.clear()
     setMediaIngestStates({})
     setQualitySelections({})
     setSeriesSeasonSelections({})
     setSeriesSeasonOptions({})
     setSeriesSeasonLoadStates({})
-    setAnimeGroupsStates({})
-    setAnimePreviewStates({})
-    setAnimeGroupSelections({})
-    setAnimeSubscribeStates({})
     setAutoReleaseConfirmation(null)
-    animePreviewRequestIdsRef.current = {}
     setSearchState({
       status: 'loading',
       items: [],
@@ -909,13 +841,6 @@ export function ResourceSearchPage() {
         })
 
         if (
-          activeCategory === 'anime' &&
-          activeAnimeResourceMode === 'follow-subscription' &&
-          items.length > 0
-        ) {
-          startAnimeCardSetup(items.filter(isAnimeSearchItem), requestId)
-        }
-        if (
           (activeCategory === 'tv' ||
             activeCategory === 'variety' ||
             (activeCategory === 'anime' &&
@@ -925,7 +850,7 @@ export function ResourceSearchPage() {
           startSeriesSeasonSetup(
             items.filter(
               (item): item is SeriesSearchItem =>
-                !isAnimeSearchItem(item) && isSeriesSearchItem(item),
+                isSeriesSearchItem(item),
             ),
             requestId,
             activeCategory === 'anime' ? 'ANIME' : 'SERIES',
@@ -963,6 +888,7 @@ export function ResourceSearchPage() {
     if (isSearching) {
       return
     }
+    resetSearchSession()
 
     const requestedAnimeResourceMode =
       entry.category === 'anime'
@@ -1583,288 +1509,6 @@ export function ResourceSearchPage() {
     })
   }
 
-  function startAnimeCardSetup(items: AnimeSearchItem[], searchRequestId: number) {
-    animeCardsControllerRef.current?.abort()
-    const controller = new AbortController()
-    animeCardsControllerRef.current = controller
-
-    const loadingStates = items.reduce<Record<string, AnimeGroupsState>>(
-      (states, item) => {
-        states[getAnimeCardKey(item)] = {
-          status: 'loading',
-          groups: [],
-          message: null,
-        }
-        return states
-      },
-      {},
-    )
-
-    setAnimeGroupsStates(loadingStates)
-    setAnimePreviewStates({})
-    setAnimeGroupSelections({})
-    setAnimeSubscribeStates({})
-    animePreviewRequestIdsRef.current = {}
-
-    items.forEach((item) => {
-      void loadAnimeGroups(item, controller.signal, searchRequestId)
-    })
-  }
-
-  async function loadAnimeGroups(
-    item: AnimeSearchItem,
-    signal: AbortSignal,
-    searchRequestId: number,
-  ) {
-    const itemKey = getAnimeCardKey(item)
-    const sourceUrl = item.source_url?.trim()
-
-    if (!sourceUrl) {
-      setAnimeGroupsStates((currentStates) => ({
-        ...currentStates,
-        [itemKey]: {
-          status: 'error',
-          groups: [],
-          message: '该结果缺少来源地址。',
-        },
-      }))
-      return
-    }
-
-    try {
-      const groups = await getAnimeSubtitleGroups(item.id, sourceUrl, signal)
-
-      if (signal.aborted || latestRequestIdRef.current !== searchRequestId) {
-        return
-      }
-
-      setAnimeGroupsStates((currentStates) => ({
-        ...currentStates,
-        [itemKey]: {
-          status: 'success',
-          groups,
-          message: groups.length > 0 ? null : '未找到中文字幕组',
-        },
-      }))
-
-      const defaultGroup = groups[0]
-      if (defaultGroup) {
-        setAnimeGroupSelections((currentSelections) => ({
-          ...currentSelections,
-          [itemKey]: defaultGroup.id,
-        }))
-        void loadAnimePreview(item, defaultGroup, signal, searchRequestId)
-      }
-    } catch (error) {
-      if (signal.aborted || isRequestCanceledError(error)) {
-        return
-      }
-
-      if (latestRequestIdRef.current !== searchRequestId) {
-        return
-      }
-
-      const message =
-        error instanceof Error && error.message.trim()
-          ? error.message.trim()
-          : '字幕组加载失败，请稍后重试。'
-
-      setAnimeGroupsStates((currentStates) => ({
-        ...currentStates,
-        [itemKey]: {
-          status: 'error',
-          groups: [],
-          message,
-        },
-      }))
-    }
-  }
-
-  async function loadAnimePreview(
-    item: AnimeSearchItem,
-    group: AnimeSubtitleGroup,
-    signal: AbortSignal | undefined,
-    searchRequestId: number,
-  ) {
-    const itemKey = getAnimeCardKey(item)
-    const previewRequestId =
-      (animePreviewRequestIdsRef.current[itemKey] ?? 0) + 1
-    animePreviewRequestIdsRef.current[itemKey] = previewRequestId
-
-    setAnimePreviewStates((currentStates) => ({
-      ...currentStates,
-      [itemKey]: {
-        status: 'loading',
-        preview: null,
-        message: null,
-      },
-    }))
-
-    try {
-      const preview = await previewAnimeSubscription(
-        {
-          rss: group.rss,
-          bgm_url: group.bgm_url,
-          subgroup: group.label,
-        },
-        signal,
-      )
-
-      if (
-        signal?.aborted ||
-        latestRequestIdRef.current !== searchRequestId ||
-        animePreviewRequestIdsRef.current[itemKey] !== previewRequestId
-      ) {
-        return
-      }
-
-      setAnimePreviewStates((currentStates) => ({
-        ...currentStates,
-        [itemKey]: {
-          status: 'success',
-          preview,
-          message: null,
-        },
-      }))
-    } catch (error) {
-      if (signal?.aborted || isRequestCanceledError(error)) {
-        return
-      }
-
-      if (
-        latestRequestIdRef.current !== searchRequestId ||
-        animePreviewRequestIdsRef.current[itemKey] !== previewRequestId
-      ) {
-        return
-      }
-
-      const message =
-        error instanceof Error && error.message.trim()
-          ? error.message.trim()
-          : '字幕组预览失败，请稍后重试。'
-
-      setAnimePreviewStates((currentStates) => ({
-        ...currentStates,
-        [itemKey]: {
-          status: 'error',
-          preview: null,
-          message,
-        },
-      }))
-    }
-  }
-
-  function handleAnimeGroupChange(item: AnimeSearchItem, groupId: string) {
-    const itemKey = getAnimeCardKey(item)
-    const group = animeGroupsStates[itemKey]?.groups.find(
-      (candidate) => candidate.id === groupId,
-    )
-
-    setAnimeGroupSelections((currentSelections) => ({
-      ...currentSelections,
-      [itemKey]: groupId,
-    }))
-    setAnimeSubscribeStates((currentStates) => {
-      const currentState = currentStates[itemKey]
-      if (!currentState || currentState.status === 'success') {
-        return currentStates
-      }
-      return {
-        ...currentStates,
-        [itemKey]: {
-          status: 'idle',
-          message: null,
-        },
-      }
-    })
-
-    if (group) {
-      void loadAnimePreview(
-        item,
-        group,
-        animeCardsControllerRef.current?.signal,
-        latestRequestIdRef.current,
-      )
-    }
-  }
-
-  function handleAnimeSubscribe(item: AnimeSearchItem) {
-    const itemKey = getAnimeCardKey(item)
-    const searchSessionId = latestRequestIdRef.current
-    const selectedGroupId = animeGroupSelections[itemKey]
-    const group = animeGroupsStates[itemKey]?.groups.find(
-      (candidate) => candidate.id === selectedGroupId,
-    )
-    const previewState = animePreviewStates[itemKey]
-
-    if (
-      !group ||
-      previewState?.status !== 'success' ||
-      !previewState.preview ||
-      previewState.preview.preview_count <= 0 ||
-      activeAnimeSubscribeKeysRef.current.has(itemKey) ||
-      animeSubscribeStates[itemKey]?.status === 'success'
-    ) {
-      return
-    }
-
-    activeAnimeSubscribeKeysRef.current.add(itemKey)
-    setAnimeSubscribeStates((currentStates) => ({
-      ...currentStates,
-      [itemKey]: {
-        status: 'loading',
-        message: '正在订阅…',
-      },
-    }))
-
-    void subscribeAnime({
-      rss: group.rss,
-      bgm_url: group.bgm_url,
-      subgroup: group.label,
-    })
-      .then((result) => {
-        if (latestRequestIdRef.current !== searchSessionId) {
-          return
-        }
-
-        setAnimePreviewStates((currentStates) => ({
-          ...currentStates,
-          [itemKey]: {
-            status: 'success',
-            preview: result.preview,
-            message: null,
-          },
-        }))
-        setAnimeSubscribeStates((currentStates) => ({
-          ...currentStates,
-          [itemKey]: {
-            status: 'success',
-            message: result.message,
-          },
-        }))
-        setToastMessage(result.message)
-      })
-      .catch((error) => {
-        if (latestRequestIdRef.current !== searchSessionId) {
-          return
-        }
-
-        activeAnimeSubscribeKeysRef.current.delete(itemKey)
-        const message =
-          error instanceof Error && error.message.trim()
-            ? error.message.trim()
-            : '订阅失败，请稍后重试。'
-
-        setAnimeSubscribeStates((currentStates) => ({
-          ...currentStates,
-          [itemKey]: {
-            status: 'error',
-            message,
-          },
-        }))
-        setToastMessage(message)
-      })
-  }
 
   function renderRecentIngestSummary() {
     if (recentIngestState.status === 'empty') {
@@ -2127,40 +1771,9 @@ export function ResourceSearchPage() {
       case 'success':
         return (
           <div
-            className={cn(
-              'mx-auto grid max-w-7xl',
-              category === 'anime' &&
-                animeResourceMode === 'follow-subscription'
-                ? 'grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
-                : 'grid-cols-1 gap-5 lg:grid-cols-2',
-            )}
+            className="mx-auto grid max-w-7xl grid-cols-1 gap-5 lg:grid-cols-2"
           >
             {searchState.items.map((item) => {
-              if (isAnimeSearchItem(item)) {
-                const itemKey = getAnimeCardKey(item)
-                const groupsState = animeGroupsStates[itemKey]
-                const previewState = animePreviewStates[itemKey]
-                const subscribeState = animeSubscribeStates[itemKey]
-
-                return (
-                  <AnimeCard
-                    key={item.id}
-                    item={item}
-                    groups={groupsState?.groups}
-                    groupsStatus={groupsState?.status}
-                    groupsMessage={groupsState?.message}
-                    selectedGroupId={animeGroupSelections[itemKey]}
-                    preview={previewState?.preview}
-                    previewStatus={previewState?.status}
-                    previewMessage={previewState?.message}
-                    subscribeStatus={subscribeState?.status}
-                    subscribeMessage={subscribeState?.message}
-                    onGroupChange={handleAnimeGroupChange}
-                    onSubscribe={handleAnimeSubscribe}
-                  />
-                )
-              }
-
               const itemKey = getMediaIngestKey(item)
               const ingestState = mediaIngestStates[itemKey]
               const ingestMessage = formatElapsedMessage(
@@ -2263,14 +1876,16 @@ export function ResourceSearchPage() {
             value={releaseSource}
             onChange={handleReleaseSourceChange}
           />
-          <SearchBar
-            value={searchText}
-            onChange={setSearchText}
-            onSubmit={handleSearchSubmit}
-            placeholder={activeSearchPlaceholder}
-            isSubmitting={isSearching}
-            submitDisabled={isSearching}
-          />
+          {!isAnimeFollowMode && (
+            <SearchBar
+              value={searchText}
+              onChange={setSearchText}
+              onSubmit={handleSearchSubmit}
+              placeholder={activeSearchPlaceholder}
+              isSubmitting={isSearching}
+              submitDisabled={isSearching}
+            />
+          )}
           <CategorySwitch
             source={releaseSource}
             value={category}
@@ -2298,9 +1913,20 @@ export function ResourceSearchPage() {
           />
         </div>
 
-        {renderRecentIngestSummary()}
-
-        {renderSearchContent()}
+        {isAnimeFollowMode ? (
+          <AnimeFollowSearch
+            key={userId}
+            value={searchText}
+            onChange={setSearchText}
+            searchRequest={animeFollowRequest}
+            onSearch={requestAnimeFollowSearch}
+          />
+        ) : (
+          <>
+            {renderRecentIngestSummary()}
+            {renderSearchContent()}
+          </>
+        )}
       </div>
 
       {toastMessage ? (

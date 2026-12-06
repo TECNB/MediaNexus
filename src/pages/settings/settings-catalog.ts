@@ -17,7 +17,7 @@ export const connectionSections = [
   ] },
   { label: '通知与订阅', groups: [
     { id: 'wecom', label: '企业微信', description: '管理应用连接、通知跳转地址和用户绑定；连接检查不发送消息。' },
-    { id: 'anirss', label: 'Ani-RSS', description: '只读查看连接和可读取的追更位置，不修改订阅。' },
+    { id: 'autobangumi', label: 'AutoBangumi', description: '只读查看原生 API 连接与追更下载器；连接检查不创建订阅或触发下载。' },
     { id: 'telegram-worker', label: 'Telegram Worker', description: '只读查看连接，不修改 Bot 绑定、收件箱或转发行为。' },
   ] },
 ]

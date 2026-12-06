@@ -61,7 +61,7 @@ export function SubtitleUploadFileCheck({ uploadId }: { uploadId: string }) {
     <section aria-label="当前批次文件到位检查" aria-busy={pending} className="space-y-3 rounded-[22px] border border-slate-200 bg-white/95 p-4 shadow-shell">
       <h3 className="text-sm font-semibold text-slate-950">当前批次文件到位</h3>
       <p className="break-all text-xs text-slate-400">批次：{uploadId}</p>
-      <p className="text-xs leading-5 text-slate-500">只读检查本批次源目录与输出目录文件。结果不代表 AS 刷新成功或 Emby 已完成扫描；等待 AS 时也可主动检查。</p>
+      <p className="text-xs leading-5 text-slate-500">只读检查本批次源目录与输出目录文件。结果不代表 SmartStrm 刷新成功或 Emby 已完成扫描；等待识别时也可主动检查。</p>
       <Button type="button" variant="outline" disabled={pending} onClick={() => void checkFiles()}>
         {pending ? <RefreshCcw className="h-4 w-4 animate-spin" /> : null}
         {pending ? '正在检查…' : '检查文件到位'}
