@@ -216,3 +216,22 @@ test('diagnostic task IDs, request IDs and ordinary media paths remain usable af
   assert.ok(text.includes(path))
   assert.ok(text.includes('/drive/v1/files/VP7lAPu9tYrV52EJMNkiKB_Ko2'))
 })
+
+test('LTX checkpoints populate the timeline and interrupted moves stay in organizing', () => {
+  const logs = [log(1, 'LTX_READY', '已创建替换任务'), log(2, 'LTX_SUBMIT_INTENT', '提交下载'), log(3, 'LTX_DOWNLOADING', '等待下载'), log(4, 'LTX_DOWNLOADED', '下载完成，检查文件'), log(5, 'LTX_MOVED', '新文件已移入原目录')]
+  const result = aggregateTaskLogs({ ...task, status: 'INTERRUPTED', stage: 'LTX_MOVED', error_message: '目标读取失败' }, logs, true)
+  assert.equal(result.currentStage, 'organizing')
+  assert.equal(result.stages[0].message, '已创建替换任务')
+  assert.equal(result.stages[1].message, '等待下载')
+  assert.equal(result.stages[2].message, '新文件已移入原目录')
+  assert.equal(result.stages[3].message, '尚未开始')
+  assert.equal(result.stages[4].completed, false)
+  for (const stage of ['LTX_DELIVERY_INTENT', 'LTX_DELIVERING', 'LTX_DELIVERED', 'LTX_DELETE_BACKUP_INTENT', 'LTX_BACKUP_DELETED', 'LTX_DELETE_TEMP_INTENT', 'LTX_TEMP_DELETED']) {
+    assert.equal(taskLog.taskStage(stage), 'delivery')
+  }
+  assert.equal(taskLog.isTaskDelivering({ ...task, status: 'ORGANIZING', stage: 'LTX_DELIVERING' }), true)
+  const done = aggregateTaskLogs({ ...task, stage: 'LTX_DONE' }, [...logs, log(6, 'LTX_DELIVERING', '等待交付'), log(7, 'LTX_DONE', '替换交付完成')], true)
+  assert.equal(done.stages[3].message, '等待交付')
+  assert.equal(done.stages[4].message, '替换交付完成')
+  assert.equal(taskLog.taskStage('LTX_UNKNOWN'), null)
+})

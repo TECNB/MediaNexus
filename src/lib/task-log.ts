@@ -28,6 +28,12 @@ export function isWarningLog(log: OpenListTaskCenterLog) {
 }
 
 export function taskStage(stage: string): TaskStage | null {
+  const ltxStage = stage.toLowerCase()
+  if (ltxStage === 'ltx_ready') return 'created'
+  if (/^ltx_(submit_intent|downloading)$/.test(ltxStage)) return 'downloading'
+  if (/^ltx_(downloaded|verified|backup_intent|backed_up|move_intent|moved|rename_intent|published|restore_original_intent)$/.test(ltxStage)) return 'organizing'
+  if (/^ltx_(delivery_intent|delivering|delivered|delete_backup_intent|backup_deleted|delete_temp_intent|temp_deleted)$/.test(ltxStage)) return 'delivery'
+  if (ltxStage === 'ltx_done') return 'succeeded'
   const prefix = stage.toLowerCase().split(/[._:/-]/)[0]
   if (prefix === 'submitted' || prefix === 'download') return 'downloading'
   if (prefix === 'done' || prefix === 'success') return 'succeeded'
