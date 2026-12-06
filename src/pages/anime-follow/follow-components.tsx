@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ImageOff, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { AnimeFollowEpisode, AnimeFollowSubscription } from '@/types/anime-follow'
 import { episodeLabel, formatAirTime, formatDelay, formatFollowTime, stageCopy, taskPath, taskStatusCopy } from './follow-state'
 
-export function FollowPoster({ cover, title, small = false }: { cover: string | null; title: string; small?: boolean }) {
-  const [failedCover, setFailedCover] = useState<string | null>(null)
-  return <div className={cn('flex aspect-[2/3] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100 text-slate-400', small ? 'w-12' : 'w-20 sm:w-28')}>
-    {cover && failedCover !== cover
-      ? <img src={cover} alt={`${title}海报`} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailedCover(cover)} className="h-full w-full object-cover" />
-      : <ImageOff aria-label="暂无海报" className="h-6 w-6" />}
+export function FollowPoster({ cover, fallbacks = [], title, small = false }: { cover: string | null; fallbacks?: Array<string | null>; title: string; small?: boolean }) {
+  const [failed, setFailed] = useState<string[]>([])
+  const sources = [...new Set([cover, ...fallbacks].filter((value): value is string => Boolean(value)))]
+  const current = sources.find(source => !failed.includes(source))
+  return <div className={cn('relative flex aspect-[2/3] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100 text-slate-500', small ? 'w-12' : 'w-20 sm:w-28')}>
+    {current ? <img src={current} alt={`${title}海报`} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(value => [...value, current])} className="absolute inset-0 h-full w-full object-cover" />
+      : <span className="px-2 text-center text-xs font-semibold leading-5">{title}</span>}
   </div>
 }
 

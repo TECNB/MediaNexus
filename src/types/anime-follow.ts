@@ -46,6 +46,11 @@ export type AnimeFollowSubscription = {
   title: string
   season: number
   cover: string | null
+  migration_cover: string | null
+  cover_fallback: string | null
+  source_episode: number | null
+  source_collected_count: number | null
+  catalog_aired_episode: number | null
   group: string | null
   resolution: string | null
   subtitle: string | null
