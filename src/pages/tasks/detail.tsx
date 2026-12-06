@@ -81,6 +81,7 @@ const sourceTypeCopy: Record<string, string> = {
   PROWLARR_RELEASE: '发布资源',
   PANSOU: '盘搜磁力',
   JAVDB_AUTOMATION: 'JAVDB 自动化',
+  LTX: 'LTX 原位替换',
 }
 
 
@@ -310,6 +311,7 @@ function canRetryManualMagnet(detail: OpenListTaskCenterDetail) {
 
 function canSelectRelease(detail: OpenListTaskCenterDetail) {
   return (
+    detail.source_type !== 'LTX' &&
     (detail.task_type === 'MOVIE' ||
       detail.task_type === 'SERIES' ||
       detail.task_type === 'ANIME') &&
@@ -321,6 +323,7 @@ function canRetryAdultBatch(detail: OpenListTaskCenterDetail) {
   return (
     detail.task_type === 'ADULT' &&
     detail.source_type !== 'JAVDB_AUTOMATION' &&
+    detail.source_type !== 'LTX' &&
     recoverableStatuses.has(detail.status)
   )
 }
@@ -827,7 +830,7 @@ export function TaskCenterDetailPage() {
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
                 <Link
-                  to="/tasks"
+                  to={detail.source_type === 'LTX' ? '/tasks?source=LTX' : '/tasks'}
                   className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 transition hover:text-slate-950"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
@@ -837,7 +840,7 @@ export function TaskCenterDetailPage() {
                   {detail.title}
                 </h2>
                 <p className="mt-2 text-sm text-slate-500">
-                  {productTypeCopy[detail.product_type]} · {detail.task_type} · 来源：
+                  {detail.source_type === 'LTX' ? 'LTX 原位替换' : productTypeCopy[detail.product_type]} · {detail.task_type} · 来源：
                   {sourceLabel(detail.source_type)}
                 </p>
               </div>
@@ -855,6 +858,8 @@ export function TaskCenterDetailPage() {
           </section>
 
           {pageState.message ? <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{sanitizeLogText(pageState.message)}</p> : null}
+
+          {detail.source_type === 'LTX' && <p role="note" className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">LTX 原位替换任务暂不支持在任务中心重试、取消或恢复。请查看日志排查，并前往 <Link to="/automation/ltx" className="font-medium underline focus-visible:outline focus-visible:outline-2">LTX 原位替换页</Link> 管理后续轮次。</p>}
 
           {showManualMagnetRetry ? (
             <section className="rounded-[28px] bg-white p-6 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">

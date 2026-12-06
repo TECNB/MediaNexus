@@ -1,0 +1,72 @@
+/* Approved v3 B: top command bar, policy drawer, segmented result tabs and rows.
+   Scoped prototype tokens preserve the existing application shell and primitives. */
+.ltx-page { color: #0f172a; font-size: 13.5px; line-height: 1.5; }
+.ltx-page { display: flex; flex-direction: column; gap: 16px; }
+.ltx-card { min-width: 0; padding: 20px; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 10px 30px rgb(15 23 42 / 4%); }
+.ltx-card h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.ltx-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.ltx-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.ltx-page p, .ltx-banner span { overflow-wrap: anywhere; }
+.ltx-page button, .ltx-task-link { transition: background-color 120ms, border-color 120ms, color 120ms; }
+.ltx-page button:active:not(:disabled), .ltx-task-link:active { transform: translateY(1px); }
+.ltx-page :is(button, input, select, [tabindex]):focus-visible, .ltx-task-link:focus-visible { outline: 2px solid #64748b; outline-offset: 3px; }
+.ltx-page button:disabled { cursor: not-allowed; opacity: .48; }
+.ltx-page .ltx-inline > button:not([role]), .ltx-policy button[type="submit"], .ltx-search button, .ltx-banner button { height: 32px; min-height: 32px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; }
+.ltx-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid transparent; border-radius: 7px; font-size: 12px; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
+.ltx-slate { background: #f1f5f9; border-color: #cbd5e1; color: #475569; }
+.ltx-emerald { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.ltx-amber { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+.ltx-rose { background: #fff1f2; border-color: #fecdd3; color: #be123c; }
+.ltx-sky { background: #f0f9ff; border-color: #bae6fd; color: #0369a1; }
+.ltx-muted { color: #64748b; }
+.ltx-small { font-size: 12px; }
+.ltx-policy { margin-top: 16px; padding-top: 16px; border-top: 1px solid #e2e8f0; animation: ltx-enter 200ms cubic-bezier(.16,1,.3,1) both; }
+.ltx-policy-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; min-width: 0; }
+.ltx-day { display: flex; flex-direction: column; gap: 5px; width: 130px; font-size: 12.5px; font-weight: 500; }
+.ltx-page input { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0 12px; height: 40px; min-width: 0; width: 100%; }
+.ltx-page input[aria-invalid="true"] { border-color: #e11d48; background: #fff1f2; }
+.ltx-switch-wrap { display: inline-flex; align-items: center; gap: 10px; min-height: 36px; padding-bottom: 2px; }
+.ltx-switch { width: 42px; height: 24px; flex-shrink: 0; padding: 2px; border-radius: 999px; background: #cbd5e1; }
+.ltx-switch[aria-checked="true"] { background: #0f172a; }
+.ltx-switch span { display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 20%); transition: transform 150ms cubic-bezier(.2,.8,.2,1); }
+.ltx-switch[aria-checked="true"] span { transform: translateX(18px); }
+.ltx-banner { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 11px; padding: 13px 16px; border-width: 1px; border-style: solid; border-radius: 14px; font-size: 13px; line-height: 1.55; }
+.ltx-live-dot { width: 8px; height: 8px; margin-top: 6px; background: #0284c7; border-radius: 50%; flex-shrink: 0; }
+.ltx-task-link { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-height: 30px; padding: 4px 10px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 12px; font-weight: 500; }
+.ltx-task-link:hover { background: #f1f5f9; border-color: #94a3b8; }
+.ltx-counts { gap: 12px; font-variant-numeric: tabular-nums; }
+.ltx-counts button { padding: 0 !important; background: transparent; }
+.ltx-counts button:hover { text-decoration: underline; }
+.ltx-composition { display: flex; width: 100%; height: 8px; margin-top: 12px; border-radius: 999px; background: #e2e8f0; }
+.ltx-composition span:first-child { border-radius: 999px 0 0 999px; }
+.ltx-composition span:last-child { border-radius: 0 999px 999px 0; }
+.ltx-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 11px; }
+.ltx-tab { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px; border-radius: 8px; font-size: 13px; font-weight: 500; color: #334155; }
+.ltx-tab:hover { color: #0f172a; background: #e2e8f0; }
+.ltx-tab.active { background: #fff; color: #0f172a; font-weight: 600; box-shadow: 0 1px 3px rgb(15 23 42 / 8%); }
+.ltx-tab > span { font-size: 11.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: #e2e8f0; font-variant-numeric: tabular-nums; }
+.ltx-tab.active > span { background: #0f172a; color: #fff; }
+.ltx-tab-replaced .has-val { background: #ecfdf5; color: #047857; }
+.ltx-tab-failed .has-val { background: #fff1f2; color: #be123c; }
+.ltx-tab-replaced.active .has-val { background: #047857; color: #fff; }
+.ltx-tab-failed.active .has-val { background: #be123c; color: #fff; }
+.ltx-search { width: 240px; max-width: 100%; }
+.ltx-search input { height: 36px; font-size: 13px; border-radius: 9px; }
+.ltx-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.ltx-chips button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px; border: 1px solid #e2e8f0; border-radius: 999px; font-size: 12px; font-weight: 500; color: #334155; }
+.ltx-chips button:hover { background: #f8fafc; border-color: #cbd5e1; }
+.ltx-chips button.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+.ltx-items { display: flex; flex-direction: column; gap: 8px; }
+.ltx-item { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; animation: ltx-enter 240ms cubic-bezier(.16,1,.3,1) both; }
+.ltx-item > .flex-1 { flex-basis: 220px; }
+.ltx-row-failed { background: #fff8f8; border-color: #fecdd3; }
+.ltx-row-replaced { background: #f6fef9; border-color: #a7f3d0; }
+.ltx-folder { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.ltx-empty { border: 1px dashed #cbd5e1; border-radius: 12px; padding: 28px 16px; text-align: center; background: #f8fafc; color: #64748b; }
+.ltx-empty strong { color: #0f172a; font-size: 14px; }
+.ltx-empty p { margin-top: 4px; font-size: 12px; }
+.ltx-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #e2e8f0; font-size: 12.5px; color: #64748b; }
+.ltx-pager select { height: 30px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #0f172a; font-size: 12px; }
+@keyframes ltx-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 640px) { .ltx-card { padding: 16px; } .ltx-tab { padding: 0 10px; } .ltx-running > .ltx-task-link { margin-left: 19px; } }
+@media (prefers-reduced-motion: reduce) { .ltx-page *, .ltx-task-link { animation: none !important; transition: none !important; } }

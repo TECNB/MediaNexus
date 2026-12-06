@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -90,6 +90,7 @@ const sourceFilterOptions: Array<{
   { value: 'PROWLARR_RELEASE', label: '起点为发布资源' },
   { value: 'PANSOU', label: '起点为盘搜磁力' },
   { value: 'JAVDB_AUTOMATION', label: 'JAVDB 自动化' },
+  { value: 'LTX', label: 'LTX 原位替换' },
 ]
 
 const sourceTypeCopy: Record<string, string> = {
@@ -97,6 +98,7 @@ const sourceTypeCopy: Record<string, string> = {
   PROWLARR_RELEASE: '发布资源',
   PANSOU: '盘搜磁力',
   JAVDB_AUTOMATION: 'JAVDB 自动化',
+  LTX: 'LTX 原位替换',
 }
 
 function isNeedsAttention(status: MagnetIngestTaskStatus) {
@@ -196,7 +198,7 @@ function TaskCard({
 }) {
   const needsAttention = isNeedsAttention(item.status)
   const creatorLabel =
-    item.source_type === 'JAVDB_AUTOMATION'
+    item.source_type === 'JAVDB_AUTOMATION' || item.source_type === 'LTX'
       ? '系统自动化'
       : item.created_by_username ?? `用户 ${item.created_by_user_id ?? '-'}`
   const attemptCount = item.attempt_count ?? 1
@@ -290,8 +292,15 @@ export function TaskCenterPage() {
   const [view, setView] = useState<OpenListTaskCenterView>('ALL')
   const [productFilter, setProductFilter] =
     useState<OpenListTaskCenterProductFilter>('ALL')
+  const [searchParams] = useSearchParams()
+  const sourceFromUrl = searchParams.get('source')
   const [sourceFilter, setSourceFilter] =
-    useState<OpenListTaskCenterSourceFilter>('ALL')
+    useState<OpenListTaskCenterSourceFilter>(() => sourceFilterOptions.find(option => option.value === sourceFromUrl)?.value ?? 'ALL')
+  useEffect(() => {
+    setSourceFilter(sourceFilterOptions.find(option => option.value === sourceFromUrl)?.value ?? 'ALL')
+    if (sourceFromUrl === 'LTX') setActiveTab('magnet')
+    setPage(1)
+  }, [sourceFromUrl])
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -415,7 +424,8 @@ export function TaskCenterPage() {
     ? sourceFilterOptions.filter(
         (option) =>
           option.value === 'ALL' ||
-          option.value === 'JAVDB_AUTOMATION',
+          option.value === 'JAVDB_AUTOMATION' ||
+          option.value === 'LTX',
       )
     : sourceFilterOptions
   const isLoading = pageState.status === 'loading'

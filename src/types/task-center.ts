@@ -23,6 +23,7 @@ export type OpenListTaskCenterSourceType =
   | 'MANUAL_MAGNET'
   | 'PROWLARR_RELEASE'
   | 'PANSOU'
+  | 'LTX'
   | string
 
 export type OpenListTaskCenterSourceFilter =
@@ -31,6 +32,7 @@ export type OpenListTaskCenterSourceFilter =
   | 'PROWLARR_RELEASE'
   | 'PANSOU'
   | 'JAVDB_AUTOMATION'
+  | 'LTX'
 
 export type OpenListTaskCenterItem = {
   task_type: OpenListTaskCenterTaskType
