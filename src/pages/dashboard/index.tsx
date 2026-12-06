@@ -145,10 +145,10 @@ const autoSymlinkTargets: Array<{
   label: string
   target: AutoSymlinkRefreshTarget
 }> = [
-  { label: 'Movie', target: 'MOVIE' },
-  { label: 'TV', target: 'TV' },
-  { label: 'Anime', target: 'ANIME' },
-  { label: 'Adult', target: 'ADULT' },
+  { label: 'B · Movie', target: 'MOVIE' },
+  { label: 'B · TV', target: 'TV' },
+  { label: 'B · Anime', target: 'ANIME' },
+  { label: 'A · Adult', target: 'ADULT' },
 ]
 
 const autoSymlinkStatusLabels = {
@@ -1262,7 +1262,7 @@ export function DashboardPage() {
                 <RefreshCw className="h-4 w-4" />
                 Strm 手动同步
               </h2>
-              <p className="mt-1 text-xs text-slate-500">媒体库手动刷新</p>
+              <p className="mt-1 text-xs text-slate-500">Movie / TV / Anime 使用媒体盘 B；Adult 使用原账号 A。其他任务在“任务与日志”中选择运行。</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <StrmTasksEntry />

@@ -7,6 +7,7 @@ import { getStrmTaskLog, getStrmTasks } from '@/lib/api/strm'
 import { createStrmPoller, groupStrmTasks, isStrmSnapshotStale, nextStrmTab, strmRunningLabel } from '@/lib/strm-task-state'
 import { cn } from '@/lib/utils'
 import type { StrmTaskLog, StrmTasks } from '@/types/strm'
+import { StrmRunAction } from './strm-run-action'
 
 export function StrmTasksEntry() {
   const [open, setOpen] = useState(false)
@@ -179,7 +180,7 @@ function StrmTasksDialog({ onClose }: { onClose: () => void }) {
     <div ref={headerRef} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <h2 id={`${id}-title`} className="text-base font-semibold">STRM 任务与日志</h2>
-        <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">只读查看</span>
+        <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">任务运行与监控</span>
         <span className="text-xs text-slate-500">{tasks ? `${allTasks.length} 个任务` : '正在连接'}</span>
       </div>
       <div className="flex items-center gap-1">
@@ -272,6 +273,7 @@ function StrmTasksDialog({ onClose }: { onClose: () => void }) {
               {readingTime && <span>读取于 {readingTime}（本地时间）</span>}
             </div>
           </div>
+          {selectedTask && <StrmRunAction task={selectedTask} stale={staleTasks || !currentLog || staleLog} logText={currentLog?.text ?? ''} onSubmitted={() => pollerRef.current?.setActive(document.visibilityState === 'visible')} />}
           <OperationalLogPanel rawText={currentLog?.text ?? ''} status={logError ? 'error' : logLoading && !currentLog ? 'loading' : currentLog?.text ? 'success' : 'empty'}
             error={logError} hasSelection={!!selectedTask} title="任务日志" monitorLabel="实时日志" showCurrentAction={false} fillHeight expandable={false}
             className="min-h-0 flex-1" scrollKey={selectedId} loadingMessage="正在读取所选任务日志…" emptyLogsMessage="该任务暂无日志。" emptySelectionMessage={tasksLoading && !tasks ? '正在加载任务…' : '选择任务后查看日志。'} />

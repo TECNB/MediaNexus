@@ -7,6 +7,7 @@ import {
   createStrmPoller, groupStrmTasks, isStrmSnapshotStale,
   nextStrmTab, STRM_STALE_AFTER_MS, strmRunningLabel, strmUserMessage,
 } from '../src/lib/strm-task-state.ts'
+import { hasNewStrmCompletion, strmCompletionMarker } from '../src/pages/dashboard/strm-run-state.ts'
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve))
 
@@ -168,4 +169,41 @@ test('API uses camelCase envelopes, GET-only paths, taskId params and the provid
   await assert.rejects(getTasks(signal), /STRM 更新失败/)
   failure = canceled
   await assert.rejects(getTasks(signal), error => error === canceled)
+})
+
+test('run submits the selected task once with a stable request id; unknown transport is never retried', async () => {
+  const source = readFileSync(new URL('../src/lib/api/strm.ts', import.meta.url), 'utf8')
+  const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  const exported: Record<string, unknown> = {}
+  const calls: Array<{ path: string; body: unknown }> = []
+  let result = { taskId: 'task-b', status: 'SUBMITTED', message: '已提交，等待运行状态确认' }
+  let fail = false
+  runInNewContext(output, { exports: exported, require: (name: string) => name.includes('strm-task-state') ? { strmUserMessage } : {
+    javaApiClient: { post: async (path: string, body: unknown) => {
+      calls.push({ path, body })
+      if (fail) throw new Error('网络断开，结果待核实')
+      return { data: { code: 200, data: result } }
+    } },
+    getJavaErrorMessage: (error: Error) => error.message,
+    isJavaRequestCanceledError: () => false,
+  } })
+  const run = exported.runStrmTask as (taskId: string, requestId: string) => Promise<unknown>
+  const requestId = '11111111-1111-4111-8111-111111111111'
+  assert.equal(await run('task-b', requestId), result)
+  assert.equal(calls[0].path, '/api/v1/admin/strm/tasks/run')
+  assert.equal(JSON.stringify(calls[0].body), JSON.stringify({ taskId: 'task-b', requestId }))
+  result = { ...result, taskId: 'wrong-task' }
+  await assert.rejects(run('task-b', requestId), /任务不匹配/)
+  fail = true
+  const before = calls.length
+  await assert.rejects(run('task-b', requestId), /结果待核实/)
+  assert.equal(calls.length, before + 1)
+})
+
+test('completion evidence unlocks short runs missed between polls, unchanged or empty logs do not', () => {
+  const previous = strmCompletionMarker('12-31 23:59:00 任务完成')
+  assert.equal(hasNewStrmCompletion(previous, '12-31 23:59:00 任务完成'), false)
+  assert.equal(hasNewStrmCompletion(previous, ''), false)
+  assert.equal(hasNewStrmCompletion(previous, '01-01 00:01:00 任务完成'), true)
+  assert.equal(hasNewStrmCompletion('', '12-06 15:30:00 任务完成'), true)
 })

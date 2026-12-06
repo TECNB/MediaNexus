@@ -3,6 +3,8 @@ export type StrmTask = {
   label: string
   group: string
   running: boolean | null
+  sourcePath?: string | null
+  outputPath?: string | null
 }
 
 export type StrmTasks = {
@@ -21,4 +23,10 @@ export type StrmApiResponse<T> = {
   code: number
   message: string
   data: T | null
+}
+
+export type StrmRunResult = {
+  taskId: string
+  status: 'SUBMITTED' | 'UNKNOWN' | 'SKIPPED'
+  message: string
 }
