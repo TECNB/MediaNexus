@@ -51,7 +51,7 @@ export async function commitSubtitlePreparation(
 ): Promise<SubtitleUploadResponse> {
   const response = await javaApiClient.post<JavaApiResponse<SubtitleUploadResponse>>(
     `/api/v1/subtitles/preparations/${encodeURIComponent(preparationId)}/commit`,
-    { files, overwrite: false },
+    { files },
     { timeout: SUBTITLE_UPLOAD_TIMEOUT_MS, signal },
   )
   if (response.data.code !== 200 || !response.data.data) {

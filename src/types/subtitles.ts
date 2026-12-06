@@ -117,6 +117,7 @@ export type SubtitleCommitFile = {
   id: string
   language?: SubtitleLanguage
   video_name?: string
+  overwrite?: boolean
 }
 
 export type SubtitleFileCheckStatus = 'COMPLETE' | 'PENDING' | 'UNAVAILABLE'

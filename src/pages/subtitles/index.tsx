@@ -48,6 +48,7 @@ import type {
 } from '@/types/subtitles'
 
 import { SubtitlePreparationPreview } from './preparation-preview'
+import { canCommitSubtitleFiles } from './preparation-commit'
 import { SubtitleUploadFileCheck } from './upload-file-check'
 
 type ProcessStatus = 'mounted' | 'uploaded' | 'matching' | 'failed'
@@ -1478,7 +1479,7 @@ export function SubtitleManagePage() {
       setUploadErrorMessage('预览已过期，请重新解析预览。')
       return
     }
-    if (files.length === 0 || files.some((selected) => !preparation.files.some((file) => file.id === selected.id && (file.status === 'READY' || file.conflict_reason === 'DUPLICATE_CANDIDATE')))) return
+    if (!canCommitSubtitleFiles(preparation, files)) return
     const controller = new AbortController()
     locationRequestControllerRef.current = controller
     setUploadStatus('submitting')
