@@ -59,6 +59,8 @@ test('never presents stale, missing or failed snapshots as idle/running', () => 
 test('tabs wrap, support Home/End, and leave Tab to native modal navigation', () => {
   assert.equal(nextStrmTab(0, 'ArrowLeft', 10), 9)
   assert.equal(nextStrmTab(9, 'ArrowRight', 10), 0)
+  assert.equal(nextStrmTab(0, 'ArrowUp', 10), 9)
+  assert.equal(nextStrmTab(9, 'ArrowDown', 10), 0)
   assert.equal(nextStrmTab(5, 'Home', 10), 0)
   assert.equal(nextStrmTab(5, 'End', 10), 9)
   assert.equal(nextStrmTab(5, 'Tab', 10), null)

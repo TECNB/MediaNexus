@@ -58,12 +58,13 @@
   }
 
   .task-log-scrollbar {
-    scrollbar-color: rgb(82 82 91 / 0.42) transparent;
+    scrollbar-color: rgb(148 163 184 / 0.5) transparent;
     scrollbar-width: thin;
   }
 
   .task-log-scrollbar::-webkit-scrollbar {
     width: 8px;
+    height: 8px;
   }
 
   .task-log-scrollbar::-webkit-scrollbar-track {
@@ -71,14 +72,14 @@
   }
 
   .task-log-scrollbar::-webkit-scrollbar-thumb {
-    background: rgb(82 82 91 / 0.32);
+    background: rgb(148 163 184 / 0.42);
     border: 2px solid transparent;
     border-radius: 999px;
     background-clip: content-box;
   }
 
   .task-log-scrollbar:hover::-webkit-scrollbar-thumb {
-    background: rgb(113 113 122 / 0.58);
+    background: rgb(100 116 139 / 0.62);
     background-clip: content-box;
   }
 }

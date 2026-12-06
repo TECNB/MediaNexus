@@ -1,20 +1,12 @@
 import {
-  useEffect,
-  useRef,
-  useState,
-  type MutableRefObject,
-  type ReactNode,
-  type UIEvent,
+  useCallback, useEffect, useMemo, useRef, useState,
+  type MutableRefObject, type ReactNode, type UIEvent,
 } from 'react'
-import { Loader2, Maximize2, TerminalSquare, X } from 'lucide-react'
+import { ArrowDown, Check, Copy, Download, Loader2, Maximize2, Search, TerminalSquare, WrapText, X } from 'lucide-react'
 
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
+import { copyTextToClipboard } from '@/lib/copy-to-clipboard'
 import { cn } from '@/lib/utils'
+import { findLogMatches, initialLogFollowState, logFollowReducer, rawLogTokens, type LogFollowEvent } from './operational-log-reader'
 
 export type OperationalLogEntry = {
   id: number | string
@@ -25,22 +17,13 @@ export type OperationalLogEntry = {
   created_at: string | null
 }
 
-export type OperationalLogStatus =
-  | 'idle'
-  | 'loading'
-  | 'success'
-  | 'empty'
-  | 'error'
-
-type OperationalLogActionTone =
-  | 'idle'
-  | 'active'
-  | 'success'
-  | 'warning'
-  | 'error'
+export type OperationalLogStatus = 'idle' | 'loading' | 'success' | 'empty' | 'error'
+type OperationalLogActionTone = 'idle' | 'active' | 'success' | 'warning' | 'error'
 
 type OperationalLogPanelProps<TLog extends OperationalLogEntry> = {
-  logs: TLog[]
+  logs?: TLog[]
+  /** When supplied (including an empty string), takes precedence over structured logs. */
+  rawText?: string
   status: OperationalLogStatus
   error?: string | null
   hasSelection?: boolean
@@ -59,523 +42,405 @@ type OperationalLogPanelProps<TLog extends OperationalLogEntry> = {
   beforeLogs?: ReactNode
   scrollContainerRef?: MutableRefObject<HTMLDivElement | null>
   onLogsScroll?: (event: UIEvent<HTMLDivElement>) => void
+  showCurrentAction?: boolean
+  fillHeight?: boolean
+  expandable?: boolean
 }
 
 const defaultTerminalStages = new Set(['succeeded', 'failed', 'interrupted'])
-
 const defaultStageLabels: Record<string, string> = {
-  created: '已创建',
-  submitted: '已提交',
-  downloading: '下载中',
-  organizing: '整理中',
-  succeeded: '已完成',
-  failed: '失败',
-  interrupted: '已中断',
+  created: '已创建', submitted: '已提交', downloading: '下载中', organizing: '整理中',
+  succeeded: '已完成', failed: '失败', interrupted: '已中断',
 }
-
-const currentActionToneClassName = {
-  idle: 'text-zinc-400',
-  active: 'text-sky-200',
-  success: 'text-emerald-200',
-  warning: 'text-amber-200',
-  error: 'text-rose-200',
-} satisfies Record<OperationalLogActionTone, string>
-
-const currentActionDotClassName = {
-  idle: 'bg-zinc-500',
-  active: 'bg-sky-400',
-  success: 'bg-emerald-400',
-  warning: 'bg-amber-400',
-  error: 'bg-rose-400',
-} satisfies Record<OperationalLogActionTone, string>
+const actionToneClassName: Record<OperationalLogActionTone, string> = {
+  idle: 'text-slate-500', active: 'text-sky-700', success: 'text-emerald-700',
+  warning: 'text-amber-700', error: 'text-rose-700',
+}
+const actionDotClassName: Record<OperationalLogActionTone, string> = {
+  idle: 'bg-slate-400', active: 'bg-sky-500', success: 'bg-emerald-500',
+  warning: 'bg-amber-500', error: 'bg-rose-500',
+}
+const toolClassName = 'inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 shadow-sm hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-45'
+const fillClassName = 'flex-1 min-h-0 max-h-none'
 
 function formatLogTime(value: string | null) {
-  if (!value) {
-    return '-'
-  }
-
+  if (!value) return '-'
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) {
-    return '-'
-  }
-
+  if (Number.isNaN(date.getTime())) return '-'
   return date.toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
   })
 }
 
-function formatLogStage(stage: string, stageLabels: Record<string, string>) {
-  return stageLabels[stage] ?? stage
-}
-
 function getLogLevelClassName(level: string) {
-  if (level === 'ERROR') {
-    return 'text-rose-300'
-  }
-
-  if (level === 'WARN') {
-    return 'text-amber-300'
-  }
-
-  if (level === 'DEBUG') {
-    return 'text-sky-300'
-  }
-
-  return 'text-emerald-300'
+  if (level === 'ERROR') return 'text-rose-700'
+  if (level === 'WARN') return 'text-amber-700'
+  if (level === 'DEBUG') return 'text-sky-700'
+  return 'text-emerald-700'
 }
 
-function getCurrentAction<TLog extends OperationalLogEntry>({
-  logs,
-  status,
-  error,
-  hasSelection,
-  emptySelectionMessage,
-  stageLabels,
-  terminalStages,
-}: Required<
-  Pick<
-    OperationalLogPanelProps<TLog>,
-    | 'logs'
-    | 'status'
-    | 'hasSelection'
-    | 'emptySelectionMessage'
-    | 'stageLabels'
-    | 'terminalStages'
-  >
-> &
-  Pick<OperationalLogPanelProps<TLog>, 'error'>) {
-  if (!hasSelection) {
-    return {
-      stage: '未选择',
-      message: emptySelectionMessage,
-      detail: null,
-      tone: 'idle' as OperationalLogActionTone,
-      active: false,
-    }
-  }
-
-  if (status === 'loading') {
-    return {
-      stage: '加载中',
-      message: '正在加载任务日志...',
-      detail: null,
-      tone: 'active' as OperationalLogActionTone,
-      active: true,
-    }
-  }
-
-  if (status === 'error') {
-    return {
-      stage: '加载失败',
-      message: error ?? '任务日志加载失败',
-      detail: null,
-      tone: 'error' as OperationalLogActionTone,
-      active: false,
-    }
-  }
-
-  if (logs.length === 0) {
-    return {
-      stage: '等待日志',
-      message: '任务尚未写入日志。',
-      detail: null,
-      tone: 'idle' as OperationalLogActionTone,
-      active: false,
-    }
-  }
-
-  const latestLog = logs[logs.length - 1]
-  const tone: OperationalLogActionTone =
-    latestLog.level === 'ERROR'
-      ? 'error'
-      : latestLog.level === 'WARN'
-        ? 'warning'
-        : terminalStages.has(latestLog.stage)
-          ? 'success'
-          : 'active'
-
-  return {
-    stage: formatLogStage(latestLog.stage, stageLabels),
-    message: latestLog.message,
-    detail: latestLog.detail,
-    tone,
-    active: tone === 'active',
-  }
-}
-
-function OperationalLogCurrentAction<TLog extends OperationalLogEntry>(
-  props: Required<
-    Pick<
-      OperationalLogPanelProps<TLog>,
-      | 'logs'
-      | 'status'
-      | 'hasSelection'
-      | 'emptySelectionMessage'
-      | 'stageLabels'
-      | 'terminalStages'
-    >
-  > &
-    Pick<OperationalLogPanelProps<TLog>, 'error'>,
-) {
-  const action = getCurrentAction(props)
-
-  return (
-    <div className="border-b border-white/5 px-4 py-3" aria-live="polite">
-      <div className="flex items-start gap-3">
-        <div
-          className={cn(
-            'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/5',
-            currentActionToneClassName[action.tone],
-          )}
-        >
-          {action.active ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <span
-              className={cn(
-                'h-2.5 w-2.5 rounded-full',
-                currentActionDotClassName[action.tone],
-              )}
-            />
-          )}
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-[11px] font-medium text-zinc-500">
-              当前动作
-            </span>
-            <span className="rounded-md bg-white/5 px-2 py-0.5 text-[11px] font-medium text-zinc-400">
-              {action.stage}
-            </span>
-          </div>
-          <p
-            className={cn(
-              'mt-1 break-words text-sm font-medium',
-              currentActionToneClassName[action.tone],
-            )}
-          >
-            {action.message}
-          </p>
-          {action.detail ? (
-            <p className="mt-1 break-all font-mono text-[11px] leading-5 text-zinc-500">
-              {action.detail}
-            </p>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function OperationalLogContent<TLog extends OperationalLogEntry>({
-  logs,
-  status,
-  error,
-  hasSelection,
-  emptySelectionMessage,
-  emptyLogsMessage,
-  loadingMessage,
-  errorFallbackMessage,
-  className,
-  beforeLogs,
-  scrollContainerRef,
-  onLogsScroll,
-  scrollKey,
-}: Required<
-  Pick<
-    OperationalLogPanelProps<TLog>,
-    | 'logs'
-    | 'status'
-    | 'hasSelection'
-    | 'emptySelectionMessage'
-    | 'emptyLogsMessage'
-    | 'loadingMessage'
-    | 'errorFallbackMessage'
-  >
-> &
-  Pick<
-    OperationalLogPanelProps<TLog>,
-    | 'error'
-    | 'className'
-    | 'beforeLogs'
-    | 'scrollContainerRef'
-    | 'onLogsScroll'
-    | 'scrollKey'
-  >) {
-  const logScrollRef = useRef<HTMLDivElement | null>(null)
-  const shouldStickToBottomRef = useRef(true)
-
-  useEffect(() => {
-    shouldStickToBottomRef.current = true
-  }, [hasSelection, scrollKey])
-
-  useEffect(() => {
-    if (!shouldStickToBottomRef.current) {
-      return
-    }
-
-    const element = logScrollRef.current
-    if (!element) {
-      return
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      element.scrollTop = element.scrollHeight
-    })
-
-    return () => {
-      window.cancelAnimationFrame(frame)
-    }
-  }, [logs, hasSelection, scrollKey, status])
-
-  function setLogScrollRef(element: HTMLDivElement | null) {
-    logScrollRef.current = element
-
-    if (scrollContainerRef) {
-      scrollContainerRef.current = element
-    }
-  }
-
-  function handleLogScroll(event: UIEvent<HTMLDivElement>) {
-    const element = event.currentTarget
-    const distanceToBottom =
-      element.scrollHeight - element.scrollTop - element.clientHeight
-    shouldStickToBottomRef.current = distanceToBottom < 48
-    onLogsScroll?.(event)
-  }
-
-  return (
-    <div
-      ref={setLogScrollRef}
-      onScroll={handleLogScroll}
-      className={cn(
-        'task-log-scrollbar max-h-[420px] min-h-[260px] overflow-y-auto px-4 py-4 font-mono text-[12px] leading-6',
-        className,
-      )}
-    >
-      {beforeLogs}
-
-      {!hasSelection ? (
-        <p className="text-zinc-500">{emptySelectionMessage}</p>
-      ) : null}
-
-      {hasSelection && status === 'loading' ? (
-        <div className="flex items-center gap-2 text-zinc-400">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          {loadingMessage}
-        </div>
-      ) : null}
-
-      {hasSelection && status === 'error' ? (
-        <p className="text-rose-300">{error ?? errorFallbackMessage}</p>
-      ) : null}
-
-      {hasSelection && status === 'empty' ? (
-        <p className="text-zinc-500">{emptyLogsMessage}</p>
-      ) : null}
-
-      {hasSelection && status === 'success' && logs.length === 0 ? (
-        <p className="text-zinc-500">{emptyLogsMessage}</p>
-      ) : null}
-
-      {hasSelection && status === 'success'
-        ? logs.map((entry) => (
-            <div key={entry.id} className="text-zinc-300">
-              <span className="text-zinc-600">
-                [{formatLogTime(entry.created_at)}]
-              </span>{' '}
-              <span className={cn('font-semibold', getLogLevelClassName(entry.level))}>
-                {entry.level}
-              </span>{' '}
-              <span className="text-zinc-600">[{entry.stage}]</span>{' '}
-              <span>{entry.message}</span>
-              {entry.detail ? (
-                <span className="block break-all pl-4 text-zinc-500">
-                  {entry.detail}
-                </span>
-              ) : null}
-            </div>
-          ))
-        : null}
-    </div>
-  )
-}
+type TextPart = { text: string; className?: string; entryId?: string }
 
 export function OperationalLogPanel<TLog extends OperationalLogEntry>({
-  logs,
-  status,
-  error = null,
-  hasSelection = true,
-  title = '任务日志',
-  monitorLabel = '任务监控',
-  emptySelectionMessage = '选择任务后查看执行日志。',
-  emptyLogsMessage = '暂无日志',
-  loadingMessage = '正在加载日志...',
-  errorFallbackMessage = '任务日志加载失败',
-  stageLabels = defaultStageLabels,
-  terminalStages = defaultTerminalStages,
-  className,
-  contentClassName,
-  expandedContentClassName,
-  beforeLogs,
-  scrollContainerRef,
-  onLogsScroll,
-  scrollKey,
+  logs, rawText, status, error = null, hasSelection = true,
+  title = '任务日志', monitorLabel = '任务监控',
+  emptySelectionMessage = '选择任务后查看执行日志。', emptyLogsMessage = '暂无日志',
+  loadingMessage = '正在加载日志...', errorFallbackMessage = '任务日志加载失败',
+  stageLabels = defaultStageLabels, terminalStages = defaultTerminalStages,
+  className, contentClassName, expandedContentClassName, beforeLogs,
+  scrollContainerRef, onLogsScroll, scrollKey, showCurrentAction = rawText === undefined,
+  fillHeight = false, expandable = true,
 }: OperationalLogPanelProps<TLog>) {
   const [isExpanded, setIsExpanded] = useState(false)
+  const [follow, setFollow] = useState(initialLogFollowState)
+  const followRef = useRef(initialLogFollowState)
+  const [wrap, setWrap] = useState(true)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [activeMatch, setActiveMatch] = useState(0)
+  const [feedback, setFeedback] = useState('')
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const dialogRef = useRef<HTMLDialogElement | null>(null)
+  const searchRef = useRef<HTMLInputElement | null>(null)
+  const searchButtonRef = useRef<HTMLButtonElement | null>(null)
+  const scrollGeometryRef = useRef({ height: 0, clientHeight: 0 })
+  const expandButtonRef = useRef<HTMLButtonElement | null>(null)
+  const positionRef = useRef(0)
+  const entryAnchorRef = useRef<{ id: string; offset: number } | null>(null)
+  const previousFirstEntryRef = useRef<number | string | undefined>(undefined)
+  const userScrollUntilRef = useRef(0)
+  const suppressScrollUntilRef = useRef(0)
+  const layoutFrameRef = useRef<number | null>(null)
+  const isRaw = rawText !== undefined
+
+  const parts = useMemo<TextPart[]>(() => {
+    if (isRaw) return rawLogTokens(rawText).map(token => ({
+      text: token.text,
+      className: token.kind === 'timestamp' ? 'text-slate-400'
+        : token.kind === 'redacted' ? 'rounded border border-amber-200 bg-amber-50 px-1 text-amber-700' : undefined,
+    }))
+    return (logs ?? []).flatMap((entry, index) => [
+      ...(index ? [{ text: '\n' }] : []),
+      { text: `[${formatLogTime(entry.created_at)}] `, className: 'text-slate-400', entryId: String(entry.id) },
+      { text: entry.level, className: cn('font-semibold', getLogLevelClassName(entry.level)) },
+      { text: ` [${entry.stage}] `, className: 'text-slate-500' },
+      { text: entry.message },
+      ...(entry.detail ? [{ text: `\n    ${entry.detail}`, className: 'text-slate-500' }] : []),
+    ])
+  }, [isRaw, rawText, logs])
+  const snapshot = useMemo(() => parts.map(part => part.text).join(''), [parts])
+  const hasData = snapshot.length > 0
+  const matches = useMemo(() => findLogMatches(snapshot, searchOpen ? query : ''), [snapshot, searchOpen, query])
+  const selectedMatch = matches.length ? activeMatch % matches.length : 0
+  const previousSnapshotRef = useRef(snapshot)
+
+  const updateFollow = useCallback((event: LogFollowEvent) => {
+    followRef.current = logFollowReducer(followRef.current, event)
+    setFollow(followRef.current)
+  }, [])
+  const ignoreLayoutScroll = useCallback(() => {
+    userScrollUntilRef.current = 0
+    suppressScrollUntilRef.current = Date.now() + 160
+  }, [])
+  const goToBottom = useCallback(() => {
+    ignoreLayoutScroll()
+    const viewport = viewportRef.current
+    if (viewport) {
+      viewport.scrollTop = viewport.scrollHeight
+      positionRef.current = viewport.scrollTop
+      scrollGeometryRef.current = { height: viewport.scrollHeight, clientHeight: viewport.clientHeight }
+    }
+  }, [ignoreLayoutScroll])
+  const resumeFollow = useCallback(() => {
+    updateFollow({ type: 'resume' })
+    goToBottom()
+  }, [updateFollow, goToBottom])
+  const setViewportRef = useCallback((element: HTMLDivElement | null) => {
+    viewportRef.current = element
+    if (scrollContainerRef) scrollContainerRef.current = element
+  }, [scrollContainerRef])
+
+  const captureEntryAnchor = useCallback(() => {
+    const viewport = viewportRef.current
+    if (isRaw || !viewport) return
+    const entries = Array.from(viewport.querySelectorAll?.<HTMLElement>('[data-log-entry]') ?? [])
+    const top = viewport.getBoundingClientRect().top
+    const entry = entries.find(element => element.getBoundingClientRect().bottom > top) ?? entries[entries.length - 1]
+    entryAnchorRef.current = entry ? { id: entry.dataset.logEntry!, offset: entry.getBoundingClientRect().top - top } : null
+  }, [isRaw])
 
   useEffect(() => {
-    if (!isExpanded) {
-      return
-    }
+    updateFollow({ type: 'reset' })
+    previousSnapshotRef.current = snapshot
+    positionRef.current = 0
+    if (viewportRef.current) viewportRef.current.scrollLeft = 0
+    entryAnchorRef.current = null
+    previousFirstEntryRef.current = logs?.[0]?.id
+    setQuery('')
+    setActiveMatch(0)
+    setSearchOpen(false)
+    setFeedback('')
+    // Reset belongs to the selected task, not to every poll snapshot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasSelection, scrollKey, updateFollow])
 
+  useEffect(() => {
+    const previousFirstEntry = previousFirstEntryRef.current
+    const prepended = !isRaw && previousFirstEntry !== undefined
+      && logs?.[0]?.id !== previousFirstEntry && (logs?.findIndex(entry => entry.id === previousFirstEntry) ?? -1) > 0
+    previousFirstEntryRef.current = logs?.[0]?.id
+    const anchor = prepended ? entryAnchorRef.current : null
+    if (previousSnapshotRef.current !== snapshot) {
+      if (hasSelection && hasData) updateFollow({ type: 'snapshot' })
+      previousSnapshotRef.current = snapshot
+    }
+    ignoreLayoutScroll()
+    const frame = window.requestAnimationFrame(() => {
+      if (followRef.current.following) goToBottom()
+      else if (viewportRef.current) {
+        const viewport = viewportRef.current
+        viewport.scrollTop = positionRef.current
+        if (anchor) {
+          const entry = Array.from(viewport.querySelectorAll<HTMLElement>('[data-log-entry]')).find(element => element.dataset.logEntry === anchor.id)
+          if (entry) viewport.scrollTop += entry.getBoundingClientRect().top - viewport.getBoundingClientRect().top - anchor.offset
+        }
+        positionRef.current = viewport.scrollTop
+      }
+      captureEntryAnchor()
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [snapshot, logs, isRaw, hasSelection, hasData, scrollKey, isExpanded, updateFollow, ignoreLayoutScroll, goToBottom, captureEntryAnchor])
+
+  const restoreExpandFocus = useCallback((previousFocus: HTMLElement | null) => {
+    (expandButtonRef.current ?? previousFocus)?.focus({ preventScroll: true })
+  }, [])
+
+  useEffect(() => {
+    if (!isExpanded) return
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const previousFocus = document.activeElement as HTMLElement | null
     const previousOverflow = document.body.style.overflow
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsExpanded(false)
+    dialog.showModal()
+    document.body.style.overflow = 'hidden'
+    return () => {
+      dialog.close()
+      document.body.style.overflow = previousOverflow
+      // The inline expand control is remounted after the modal closes.
+      window.requestAnimationFrame(() => restoreExpandFocus(previousFocus))
+    }
+  }, [isExpanded, restoreExpandFocus])
+
+  useEffect(() => {
+    if (searchOpen) searchRef.current?.focus({ preventScroll: true })
+  }, [searchOpen])
+
+  useEffect(() => {
+    if (!feedback) return
+    const timer = window.setTimeout(() => setFeedback(''), 3000)
+    return () => window.clearTimeout(timer)
+  }, [feedback])
+
+  useEffect(() => () => {
+    if (layoutFrameRef.current !== null) window.cancelAnimationFrame(layoutFrameRef.current)
+  }, [])
+
+  function markUserScroll() {
+    suppressScrollUntilRef.current = 0
+    userScrollUntilRef.current = Date.now() + 1000
+  }
+  function handleScroll(event: UIEvent<HTMLDivElement>) {
+    const viewport = event.currentTarget
+    const geometry = scrollGeometryRef.current
+    const movedUp = viewport.scrollTop < positionRef.current
+      && geometry.height === viewport.scrollHeight && geometry.clientHeight === viewport.clientHeight
+    if (Date.now() >= suppressScrollUntilRef.current) {
+      positionRef.current = viewport.scrollTop
+      if (Date.now() < userScrollUntilRef.current || movedUp) {
+        updateFollow({ type: 'user-scroll', distance: viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight })
       }
     }
-
-    document.body.style.overflow = 'hidden'
-    window.addEventListener('keydown', handleKeyDown)
-
-    return () => {
-      document.body.style.overflow = previousOverflow
-      window.removeEventListener('keydown', handleKeyDown)
+    scrollGeometryRef.current = { height: viewport.scrollHeight, clientHeight: viewport.clientHeight }
+    captureEntryAnchor()
+    onLogsScroll?.(event)
+  }
+  function openSearch() {
+    ignoreLayoutScroll()
+    setSearchOpen(true)
+    searchRef.current?.focus({ preventScroll: true })
+  }
+  function closeSearch() {
+    ignoreLayoutScroll()
+    setSearchOpen(false)
+    setQuery('')
+    setActiveMatch(0)
+    searchButtonRef.current?.focus({ preventScroll: true })
+  }
+  function showMatch(index: number) {
+    if (!matches.length) return
+    updateFollow({ type: 'pause' })
+    const next = (index + matches.length) % matches.length
+    setActiveMatch(next)
+    ignoreLayoutScroll()
+    const viewport = viewportRef.current
+    const mark = viewport?.querySelector<HTMLElement>(`[data-log-match="${next}"]`)
+    if (viewport && mark) {
+      const viewportRect = viewport.getBoundingClientRect()
+      const markRect = mark.getBoundingClientRect()
+      viewport.scrollTop += markRect.top - viewportRect.top - viewport.clientHeight / 2
+      if (!wrap) viewport.scrollLeft += markRect.left - viewportRect.left - viewport.clientWidth / 2
+      positionRef.current = viewport.scrollTop
+      captureEntryAnchor()
     }
-  }, [isExpanded])
-
-  const actionProps = {
-    logs,
-    status,
-    error,
-    hasSelection,
-    emptySelectionMessage,
-    stageLabels,
-    terminalStages,
+  }
+  async function copySnapshot() {
+    try {
+      await copyTextToClipboard(snapshot)
+      setFeedback('已复制')
+    } catch {
+      setFeedback('复制失败，请选择正文后手动复制。')
+    }
+  }
+  function downloadSnapshot() {
+    try {
+      const url = URL.createObjectURL(new Blob([snapshot], { type: 'text/plain;charset=utf-8' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'task-log.txt'
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 0)
+    } catch {
+      setFeedback('下载失败，请重试。')
+    }
   }
 
-  return (
-    <section className={cn('space-y-3', className)}>
-      <p className="text-xs font-semibold uppercase tracking-[0.28em] text-slate-400">
-        {title}
-      </p>
+  const highlightedParts = useMemo(() => {
+    let offset = 0
+    let matchIndex = 0
+    return parts.map((part, partIndex) => {
+      const start = offset
+      const end = start + part.text.length
+      offset = end
+      const children: ReactNode[] = []
+      let cursor = start
+      while (matchIndex < matches.length && matches[matchIndex].end <= start) matchIndex++
+      let current = matchIndex
+      while (current < matches.length && matches[current].start < end) {
+        const match = matches[current]
+        const from = Math.max(start, match.start)
+        const to = Math.min(end, match.end)
+        if (cursor < from) children.push(part.text.slice(cursor - start, from - start))
+        children.push(<mark key={`${current}-${from}`} data-log-match={current} className={cn(
+          'rounded-sm text-slate-900', current === selectedMatch ? 'bg-amber-400' : 'bg-yellow-200',
+        )}>{part.text.slice(from - start, to - start)}</mark>)
+        cursor = to
+        current++
+      }
+      if (cursor < end) children.push(part.text.slice(cursor - start))
+      return <span key={partIndex} className={part.className} data-log-entry={part.entryId}>{children}</span>
+    })
+  }, [parts, matches, selectedMatch])
 
-      <div className="overflow-hidden rounded-[28px] border border-slate-900 bg-[#111214] shadow-[0_24px_50px_rgba(15,23,42,0.2)]">
-        <div className="flex items-center justify-between border-b border-white/5 bg-white/5 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-zinc-600" />
-            <span className="h-2.5 w-2.5 rounded-full bg-zinc-600" />
-            <span className="h-2.5 w-2.5 rounded-full bg-zinc-600" />
-          </div>
+  const latest = logs?.[logs.length - 1]
+  const tone: OperationalLogActionTone = !hasSelection ? 'idle' : status === 'error' ? 'error'
+    : status === 'loading' ? 'active' : !latest ? 'idle' : latest.level === 'ERROR' ? 'error'
+      : latest.level === 'WARN' ? 'warning' : terminalStages.has(latest.stage) ? 'success' : 'active'
+  const actionStage = !hasSelection ? '未选择' : status === 'loading' ? '加载中' : status === 'error' ? '加载失败'
+    : latest ? stageLabels[latest.stage] ?? latest.stage : '等待日志'
+  const actionMessage = !hasSelection ? emptySelectionMessage : status === 'loading' ? '正在加载任务日志...'
+    : status === 'error' ? error ?? errorFallbackMessage : latest?.message ?? '任务尚未写入日志。'
+  const filling = fillHeight || isExpanded
 
-          <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.24em] text-zinc-500">
-            <TerminalSquare className="h-3.5 w-3.5" />
-            <span>{monitorLabel}</span>
-            <TooltipProvider delayDuration={120}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={`放大${title}`}
-                    onClick={() => {
-                      setIsExpanded(true)
-                    }}
-                    className="ml-1 flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/10 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500"
-                  >
-                    <Maximize2 className="h-3.5 w-3.5" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>放大日志</TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+  // Render one reader only. Native showModal supplies focus containment, inert background and Escape handling.
+  const card = (
+    <div
+      tabIndex={-1}
+      aria-label={`${title}阅读器`}
+      onKeyDown={(event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+          event.preventDefault()
+          event.stopPropagation()
+          openSearch()
+        } else if (event.key === 'Escape' && searchOpen) {
+          event.preventDefault()
+          event.stopPropagation()
+          closeSearch()
+        }
+      }}
+      className={cn('flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-slate-200 bg-white text-slate-800 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.08),0_2px_6px_rgba(15,23,42,0.03)]', filling && fillClassName)}
+    >
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <div aria-hidden="true" className="flex shrink-0 gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-slate-300" /><span className="h-2 w-2 rounded-full bg-slate-300" /><span className="h-2 w-2 rounded-full bg-slate-300" />
           </div>
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500"><TerminalSquare className="h-3.5 w-3.5 shrink-0" />{monitorLabel}</span>
         </div>
-
-        <OperationalLogCurrentAction {...actionProps} />
-        <OperationalLogContent
-          logs={logs}
-          status={status}
-          error={error}
-          hasSelection={hasSelection}
-          emptySelectionMessage={emptySelectionMessage}
-          emptyLogsMessage={emptyLogsMessage}
-          loadingMessage={loadingMessage}
-          errorFallbackMessage={errorFallbackMessage}
-          className={contentClassName}
-          beforeLogs={beforeLogs}
-          scrollContainerRef={scrollContainerRef}
-          onLogsScroll={onLogsScroll}
-          scrollKey={scrollKey}
-        />
+        <div role="toolbar" aria-label="日志阅读工具" className="flex flex-wrap items-center gap-1.5">
+          <button type="button" aria-pressed={follow.following} className={cn(toolClassName, follow.following && 'border-sky-200 bg-sky-50 text-sky-700')} onClick={() => follow.following ? updateFollow({ type: 'pause' }) : resumeFollow()}><ArrowDown className="h-3.5 w-3.5" />自动跟随{follow.following ? '' : '已暂停'}</button>
+          <button type="button" aria-pressed={wrap} className={toolClassName} onClick={() => {
+            ignoreLayoutScroll()
+            const top = viewportRef.current?.scrollTop ?? 0
+            setWrap(value => !value)
+            if (layoutFrameRef.current !== null) window.cancelAnimationFrame(layoutFrameRef.current)
+            layoutFrameRef.current = window.requestAnimationFrame(() => {
+              if (viewportRef.current) viewportRef.current.scrollTop = top
+              positionRef.current = viewportRef.current?.scrollTop ?? top
+              captureEntryAnchor()
+            })
+          }}><WrapText className="h-3.5 w-3.5" />{wrap ? '折行' : '不折行'}</button>
+          <button ref={searchButtonRef} type="button" aria-expanded={searchOpen} className={toolClassName} onClick={searchOpen ? closeSearch : openSearch}><Search className="h-3.5 w-3.5" />查找</button>
+          <button type="button" disabled={!hasSelection || !hasData} className={toolClassName} onClick={() => void copySnapshot()}>{feedback === '已复制' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}复制</button>
+          <button type="button" disabled={!hasSelection || !hasData} className={toolClassName} onClick={downloadSnapshot}><Download className="h-3.5 w-3.5" />下载</button>
+          {expandable && !isExpanded ? <button ref={expandButtonRef} type="button" aria-label={`放大${title}`} title="放大日志" className={toolClassName} onClick={() => setIsExpanded(true)}><Maximize2 className="h-3.5 w-3.5" /></button> : null}
+          {isExpanded ? <button type="button" autoFocus aria-label={`关闭${title}`} className={toolClassName} onClick={() => setIsExpanded(false)}><X className="h-4 w-4" /></button> : null}
+        </div>
       </div>
-
-      {isExpanded ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
-          className="fixed inset-0 z-50 bg-slate-950/60 p-4 backdrop-blur-sm md:p-8"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setIsExpanded(false)
-            }
-          }}
-        >
-          <div className="mx-auto flex h-[min(760px,calc(100vh-4rem))] max-w-6xl flex-col overflow-hidden rounded-[28px] border border-zinc-800 bg-[#111214] shadow-[0_28px_90px_rgba(0,0,0,0.42)]">
-            <div className="flex items-center justify-between border-b border-white/5 bg-white/[0.04] px-5 py-4">
-              <div className="flex items-center gap-3">
-                <TerminalSquare className="h-4 w-4 text-zinc-500" />
-                <p className="text-sm font-semibold uppercase tracking-[0.24em] text-zinc-400">
-                  {title}
-                </p>
-              </div>
-
-              <TooltipProvider delayDuration={120}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={`关闭${title}`}
-                      onClick={() => {
-                        setIsExpanded(false)
-                      }}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/10 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>关闭</TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            </div>
-
-            <OperationalLogCurrentAction {...actionProps} />
-            <OperationalLogContent
-              logs={logs}
-              status={status}
-              error={error}
-              hasSelection={hasSelection}
-              emptySelectionMessage={emptySelectionMessage}
-              emptyLogsMessage={emptyLogsMessage}
-              loadingMessage={loadingMessage}
-              errorFallbackMessage={errorFallbackMessage}
-              className={cn(
-                'h-full max-h-none min-h-0 flex-1 px-5 py-5 text-[13px]',
-                expandedContentClassName,
-              )}
-              beforeLogs={beforeLogs}
-              onLogsScroll={onLogsScroll}
-              scrollKey={scrollKey}
-            />
+      {searchOpen ? <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-500">
+        <input ref={searchRef} type="search" aria-label="查找当前日志快照" placeholder="查找当前快照…" value={query} className="h-8 min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 text-slate-800 outline-none focus:ring-2 focus:ring-sky-500 sm:max-w-64" onChange={event => { ignoreLayoutScroll(); setQuery(event.target.value); setActiveMatch(0) }} onKeyDown={event => {
+          if (event.key === 'Enter') { event.preventDefault(); showMatch(selectedMatch + (event.shiftKey ? -1 : 1)) }
+        }} />
+        <span aria-live="polite">{matches.length ? `${selectedMatch + 1} / ${matches.length}` : query ? '无匹配' : '输入关键词'}</span>
+        <button type="button" className={toolClassName} disabled={!matches.length} onClick={() => showMatch(selectedMatch - 1)}>上一处</button>
+        <button type="button" className={toolClassName} disabled={!matches.length} onClick={() => showMatch(selectedMatch + 1)}>下一处</button>
+        <span>仅查找当前快照</span>
+        <button type="button" aria-label="关闭日志查找" className={toolClassName} onClick={closeSearch}><X className="h-3.5 w-3.5" /></button>
+      </div> : null}
+      {feedback ? <p role="status" className="shrink-0 border-b border-slate-200 px-4 py-2 text-xs text-slate-600">{feedback}</p> : null}
+      {showCurrentAction && !isRaw ? <div className="shrink-0 border-b border-slate-200 px-4 py-3" aria-live="polite">
+        <div className="flex items-start gap-3">
+          <div className={cn('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-50', actionToneClassName[tone])}>
+            {tone === 'active' ? <Loader2 className="h-4 w-4 animate-spin" /> : <span className={cn('h-2.5 w-2.5 rounded-full', actionDotClassName[tone])} />}
+          </div>
+          <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500"><span>当前动作</span><span className="rounded-md bg-slate-100 px-2 py-0.5">{actionStage}</span></div>
+            <p className={cn('mt-1 break-words text-sm font-medium', actionToneClassName[tone])}>{actionMessage}</p>
+            {hasSelection && status !== 'error' && status !== 'loading' && latest?.detail ? <p className="mt-1 break-all font-mono text-[11px] leading-5 text-slate-500">{latest.detail}</p> : null}
           </div>
         </div>
-      ) : null}
-    </section>
+      </div> : null}
+      {hasSelection && status === 'loading' ? <p role="status" className="flex shrink-0 items-center gap-2 border-b border-sky-100 bg-sky-50 px-4 py-2 text-xs text-sky-700"><Loader2 className="h-3.5 w-3.5 animate-spin" />{loadingMessage}{hasData ? '（保留已有日志）' : ''}</p> : null}
+      {hasSelection && status === 'error' ? <p role="alert" className="shrink-0 border-b border-rose-100 bg-rose-50 px-4 py-2 text-xs text-rose-700">{error ?? errorFallbackMessage}{hasData ? '（保留已有日志）' : ''}</p> : null}
+      <div className={cn('relative flex min-w-0 flex-col bg-white', filling && fillClassName)}>
+        <div
+          ref={setViewportRef} tabIndex={0} aria-label={`${title}正文`} onScroll={handleScroll}
+          onWheel={markUserScroll} onTouchMove={markUserScroll} onPointerDown={markUserScroll}
+          onKeyDown={event => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key) && event.target === event.currentTarget) markUserScroll() }}
+          className={cn('task-log-scrollbar min-w-0 overflow-auto px-4 pb-14 pt-4 font-mono text-[13px] leading-[1.7] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500 [overflow-anchor:none]',
+            filling ? fillClassName : 'max-h-[420px] min-h-[260px]', contentClassName, isExpanded && expandedContentClassName,
+            filling && fillClassName,
+            '[&_button]:border-slate-300 [&_button]:text-slate-600 [&_button:hover]:text-sky-700')}
+        >
+          {beforeLogs}
+          {!hasSelection ? <p className="text-slate-500">{emptySelectionMessage}</p> : hasData ? <pre className={cn('m-0 font-inherit text-inherit [font:inherit]', wrap ? 'whitespace-pre-wrap [overflow-wrap:anywhere]' : 'whitespace-pre')}>{highlightedParts}</pre>
+            : status !== 'loading' && status !== 'error' ? <p className="text-slate-500">{emptyLogsMessage}</p> : null}
+        </div>
+        {hasSelection && follow.hasNewLogs && !follow.following ? <button type="button" className="absolute bottom-3 right-4 inline-flex min-h-9 items-center gap-2 rounded-full border border-slate-300 bg-white/95 px-3.5 text-xs font-semibold text-slate-800 shadow-lg backdrop-blur-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500" onClick={resumeFollow}><span className="h-1.5 w-1.5 rounded-full bg-sky-500" />有新日志 · 回到底部<ArrowDown className="h-3.5 w-3.5" /></button> : null}
+      </div>
+    </div>
   )
+
+  return <section className={cn('flex min-w-0 flex-col gap-3', fillHeight && fillClassName, className)}>
+    <p className="shrink-0 text-xs font-semibold uppercase tracking-[0.28em] text-slate-400">{title}</p>
+    {isExpanded ? <dialog ref={dialogRef} aria-label={title} onCancel={event => { event.preventDefault(); setIsExpanded(false) }} onClick={event => { if (event.target === event.currentTarget) setIsExpanded(false) }} className="fixed inset-0 m-auto h-[calc(100dvh-2rem)] max-h-none w-[calc(100vw-2rem)] max-w-6xl overflow-hidden rounded-[20px] border-0 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-950/40 backdrop:backdrop-blur-sm open:flex open:flex-col">{card}</dialog> : card}
+  </section>
 }
