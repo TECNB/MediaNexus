@@ -1,40 +1,26 @@
-<!-- TRELLIS:START -->
-# Trellis Instructions
+---
+layer: project
+load: always
+priority: P0
+trigger: 在 MediaNexus 前端仓库执行开发、调试、审查或规格工作时常驻生效
+summary: MediaNexus 前端仓库入口，提供 Media 根公共规则与前端实施／UI 导航指针及外部文档事实源
+key_rules:
+  - 公共工作约定、Matt 工作流与提交集成规范统一引用 Media 根 AGENTS.md 及 rules/
+  - 编写或审查前端页面、组件与 API 封装前读取 CODING_STANDARDS.md 与 ui-patterns.md
+  - 外部产品文档目录 iCloud AI-Coding-Docs/Media 为功能需求事实源
+  - 提交身份与中文 Conventional Commit 已由本地 Git hooks 强制拦截，详见 ../rules/commit-standards.md
+---
 
-These instructions are for AI assistants working in this project.
+# MediaNexus 项目入口
 
-This project is managed by Trellis. The working knowledge you need lives under `.trellis/`:
+本仓库是 Media 项目群的前端应用；公共工作流与提交边界见 [Media 根入口](../AGENTS.md)。
 
-- `.trellis/workflow.md` — development phases, when to create tasks, skill routing
-- `.trellis/spec/` — package- and layer-scoped coding guidelines (read before writing code in a given layer)
-- `.trellis/workspace/` — per-developer journals and session traces
-- `.trellis/tasks/` — active and archived tasks (PRDs, research, jsonl context)
+## 按需规范导航
 
-If a Trellis command is available on your platform (e.g. `/trellis:finish-work`, `/trellis:continue`), prefer it over manual steps. Not every platform exposes every command.
-
-If you're using Codex or another agent-capable tool, additional project-scoped helpers may live in:
-- `.agents/skills/` — reusable Trellis skills
-- `.codex/agents/` — optional custom subagents
-
-Managed by Trellis. Edits outside this block are preserved; edits inside may be overwritten by a future `trellis update`.
-
-<!-- TRELLIS:END -->
+- **认证、部署与 Matt 工作流**：[Media 专属工作约定](../rules/media-working-agreements.md)、[Matt 共用适配](../rules/matt-workflow.md)、[需求记录规范](../rules/requirements.md)、[本地 tracker](../rules/local-tracker.md)。
+- **前端编码与 UI 导航**：改页面、组件或接口前读取 [前端实施与审查规范](docs/agents/project/CODING_STANDARDS.md)、[UI 导航](docs/agents/project/ui-patterns.md) 及 [GLOSSARY.md](GLOSSARY.md)。
+- **提交与集成**：[提交与集成规范](../rules/commit-standards.md)（`TECNB <3489044730@qq.com>` 与英文前缀 + 中文摘要已由本地 Git hooks 强制校验）。
 
 ## External Product Docs
 
-- For feature work, check the relevant external docs under:
-  `/Users/tengenchang/Library/Mobile Documents/com~apple~CloudDocs/AI-Coding-Docs/Media`
-- If those docs conflict with in-repo Trellis docs or archived tasks, treat the
-  external docs as the current source of truth.
-
-## Commit Rules
-
-- This is a hard requirement, not a preference: every commit in this repository must use `TECNB <3489044730@qq.com>`.
-- Before creating, amending, rebasing, cherry-picking, or force-pushing commits, run or otherwise verify `git config user.name` and `git config user.email`.
-- Commit messages must use Conventional Commit prefixes and Chinese descriptions.
-- Keep the prefix in English and the summary in Chinese, for example:
-  - `feat: 接入动漫 Mikan 搜索`
-  - `fix: 修复动漫搜索错误态`
-  - `chore: 归档 Trellis 任务`
-- Forbidden: English summaries after the prefix, such as `feat: connect anime mikan search` or `chore: ignore codex workspace notes`.
-- If a recent commit violates these rules, fix it before pushing; if it has already been pushed, ask for approval and repair it with `git push --force-with-lease`.
+- 功能需求事实源：`/Users/tengenchang/Library/Mobile Documents/com~apple~CloudDocs/AI-Coding-Docs/Media`（与仓内历史文档冲突时以此为准）。
