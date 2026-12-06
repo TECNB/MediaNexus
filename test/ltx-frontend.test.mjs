@@ -370,13 +370,13 @@ test('all-skipped run opens REPLACED empty state and preflight failure has no fa
 
 test('polling preserves draft, separates current from archive, retries only reads and stops after completion', async () => {
   const timers = new Map()
-  let timerId = 0, reads = 0, snapshot = { ...view, running: true, current_run: { ...run, id: 'active', status: 'DOWNLOADING', finished_at: null } }
+  let timerId = 0, reads = 0, itemReads = 0, snapshot = { ...view, running: true, current_run: { ...run, id: 'active', status: 'DOWNLOADING', finished_at: null } }
   const app = mount('pages/automation/ltx.tsx', 'LtxReplacementPage', {
     'react-router-dom': router,
     window: { setTimeout(callback, delay) { const id = ++timerId; timers.set(id, { callback, delay }); return id }, clearTimeout(id) { timers.delete(id) } },
     '@/lib/api/ltx-replacement': {
       getLtxReplacement: async () => { reads++; if (reads === 3) throw new Error('状态同步失败'); return snapshot },
-      getLtxRunItems: async () => page,
+      getLtxRunItems: async () => { itemReads++; return page },
     },
   })
   async function tickPoll() {
@@ -397,9 +397,11 @@ test('polling preserves draft, separates current from archive, retries only read
     assert.ok(nodes(tree).some(node => node.type === 'input' && node.props.value === '14'))
     tree = await tickPoll()
     assert.ok(text(tree).includes('状态同步失败'))
-    snapshot = { ...view, running: false, last_run: { ...run, id: 'active' } }
+    const readsBeforeRecovery = itemReads
+    snapshot = { ...view, running: false, last_run: { ...run, status: 'SUCCEEDED', replaced: 2, failed: 0, finished_at: '2026-12-06T01:02:00Z' } }
     tree = await tickPoll()
     assert.ok(text(tree).includes('最近一轮执行结果'))
+    assert.equal(itemReads, readsBeforeRecovery + 1, 'same run identity refetches recovered results')
     assert.equal(text(tree).includes('状态同步失败'), false)
     assert.equal([...timers.values()].filter(timer => timer.delay === 3000).length, 0)
     assert.equal(reads, 4)

@@ -80,7 +80,7 @@ function RunResults({ run, running }: { run: LtxRun; running: boolean }) {
       if (!controller.signal.aborted) { setError(failure instanceof Error ? failure.message : '明细读取失败'); setLoading(false) }
     })
     return () => controller.abort()
-  }, [run.id, run.details_available, query, retry])
+  }, [run.id, run.details_available, run.status, run.finished_at, run.replaced, run.skipped, run.failed, running, query, retry])
 
   function selectTab(outcome: LtxOutcome) {
     setQuery(current => ({ ...current, outcome, reason: '', page: 1 }))
