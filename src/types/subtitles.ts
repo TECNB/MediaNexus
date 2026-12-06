@@ -100,6 +100,7 @@ export type SubtitlePreparedFile = {
   sha256: string
   status: 'READY' | 'CONFLICT' | 'UNMATCHED' | 'AMBIGUOUS'
   conflict_reason: 'REMOTE_EXISTS' | 'DUPLICATE_CANDIDATE' | null
+  replacement_candidates?: string[]
   warnings: string[]
 }
 
@@ -118,6 +119,7 @@ export type SubtitleCommitFile = {
   language?: SubtitleLanguage
   video_name?: string
   overwrite?: boolean
+  replace_name?: string
 }
 
 export type SubtitleFileCheckStatus = 'COMPLETE' | 'PENDING' | 'UNAVAILABLE'

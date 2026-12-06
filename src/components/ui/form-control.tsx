@@ -20,6 +20,7 @@ type SelectControlProps = Omit<
 > &
   TriggerBlurProps & {
   wrapperClassName?: string
+  native?: boolean
   leadingIcon?: React.ReactNode
   leadingIconClassName?: string
   chevronClassName?: string
@@ -106,6 +107,7 @@ const SelectControl = React.forwardRef<HTMLButtonElement, SelectControlProps>(
       leadingIconClassName,
       chevronClassName,
       children,
+      native = false,
       ...props
     },
     ref,
@@ -177,6 +179,17 @@ const SelectControl = React.forwardRef<HTMLButtonElement, SelectControlProps>(
     )
 
     const menuId = `${props.id ?? props.name ?? 'select'}-menu`
+    if (native) {
+      return (
+        <select
+          {...props}
+          onBlur={undefined}
+          className={cn(selectClassName, 'appearance-auto', className)}
+        >
+          {children}
+        </select>
+      )
+    }
 
     return (
       <span className={cn('relative block', wrapperClassName)}>

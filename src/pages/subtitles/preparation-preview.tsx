@@ -4,7 +4,7 @@ import { RefreshCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SelectControl } from '@/components/ui/form-control'
 import type { SubtitleCommitFile, SubtitleLanguage, SubtitlePreparation } from '@/types/subtitles'
-import { canCommitSubtitleFiles, isRemoteSubtitleConflict } from './preparation-commit'
+import { canCommitSubtitleFiles, isRemoteSubtitleConflict, subtitleReplacementCandidates } from './preparation-commit'
 
 type Props = {
   preparation: SubtitlePreparation
@@ -25,6 +25,12 @@ export function SubtitlePreparationPreview({ preparation, pending, onCommit, onC
     preparation.files.filter((file) => file.status === 'READY').map((file) => file.id),
   ))
   const [languages, setLanguages] = useState<Record<string, SubtitleLanguage>>({})
+  const [replacements, setReplacements] = useState<Record<string, string>>(() => Object.fromEntries(
+    preparation.files.map((file) => {
+      const candidates = subtitleReplacementCandidates(file)
+      return [file.id, candidates.length === 1 ? candidates[0] : '']
+    }),
+  ))
   const [now, setNow] = useState(Date.now)
   const expiresAt = new Date(preparation.expires_at).getTime()
   const expired = !Number.isFinite(expiresAt) || now >= expiresAt
@@ -32,11 +38,15 @@ export function SubtitlePreparationPreview({ preparation, pending, onCommit, onC
   const commitFiles: SubtitleCommitFile[] = selectedFiles.map((file) => ({
     id: file.id,
     ...(languages[file.id] === undefined ? {} : { language: languages[file.id] }),
-    ...(isRemoteSubtitleConflict(file) ? { overwrite: true } : {}),
+    ...(isRemoteSubtitleConflict(file) ? {
+      overwrite: true,
+      ...(file.replacement_candidates?.length || replacements[file.id] !== file.final_name
+        ? { replace_name: replacements[file.id] } : {}),
+    } : {}),
   }))
   const hasBlockedSelection = selectedFiles.some((file) => !canCommitSubtitleFiles(preparation, commitFiles.filter((selected) => selected.id === file.id), false, now))
-  const selectedTargets = selectedFiles.map((file) => `${file.video_name}\u0000${languages[file.id] ?? file.language}\u0000${file.extension}`)
-  const hasDuplicateSelection = new Set(selectedTargets).size !== selectedTargets.length
+  const hasDuplicateSelection = !hasBlockedSelection && commitFiles.length > 0
+    && !canCommitSubtitleFiles(preparation, commitFiles, false, now)
   const canSubmit = canCommitSubtitleFiles(preparation, commitFiles, pending, now)
 
   useEffect(() => {
@@ -77,8 +87,10 @@ export function SubtitlePreparationPreview({ preparation, pending, onCommit, onC
           const language = languages[file.id] ?? file.language
           const languageChanged = languages[file.id] !== undefined && languages[file.id] !== file.language
           const remoteConflict = isRemoteSubtitleConflict(file)
-          const targetPath = file.final_name ? `${preparation.target_path.replace(/\/$/, '')}/${file.final_name}` : null
-          const replacementBlocked = remoteConflict && (languageChanged || !file.final_name || !file.video_name)
+          const candidates = subtitleReplacementCandidates(file)
+          const replacement = replacements[file.id] ?? ''
+          const targetPath = replacement ? `${preparation.target_path.replace(/\/$/, '')}/${replacement}` : null
+          const replacementBlocked = remoteConflict && (languageChanged || !file.final_name || !file.video_name || !candidates.includes(replacement))
           return (
             <div key={file.id} className="min-w-0 rounded-2xl border border-slate-200 p-3 text-xs">
               <label className="flex items-start gap-2 text-sm font-medium text-slate-900">
@@ -108,9 +120,30 @@ export function SubtitlePreparationPreview({ preparation, pending, onCommit, onC
               </dl>
               {remoteConflict ? (
                 <div id={`subtitle-replacement-${index}`} className="mt-3 space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
-                  <p className="break-all font-medium">替换目标：{targetPath || '未确定，不可替换'}</p>
-                  <p>勾选即选择此文件并确认替换以上已有字幕；取消勾选则保留原文件。若目标文件发生变化，需重新预览。</p>
-                  {languageChanged ? <p role="status">语言已改变，替换授权已撤销。请重新解析预览，或恢复原语言后重新勾选。</p> : null}
+                  <label htmlFor={`subtitle-replace-target-${index}`} className="block font-medium">选择要替换的已有字幕</label>
+                  <SelectControl
+                    native
+                    id={`subtitle-replace-target-${index}`}
+                    aria-label={`选择要替换的已有字幕 ${file.original_path || file.original_name}`}
+                    aria-describedby={`subtitle-replacement-${index}`}
+                    value={replacement}
+                    disabled={pending || expired || languageChanged}
+                    onChange={(event) => {
+                      setReplacements((current) => ({ ...current, [file.id]: event.target.value }))
+                      setSelectedIds((current) => {
+                        const next = new Set(current)
+                        next.delete(file.id)
+                        return next
+                      })
+                    }}
+                  >
+                    <option value="">保留已有字幕（请选择替换目标）</option>
+                    {candidates.map((candidate) => <option key={candidate} value={candidate}>{candidate}</option>)}
+                  </SelectControl>
+                  <p className="break-all font-medium">替换目标（旧文件完整路径）：{targetPath || '未选择，保留已有字幕'}</p>
+                  <p className="break-all font-medium">写入新文件：{file.final_name || '未确定'}</p>
+                  <p>选择目标后，勾选“替换并选择”并确认写入才会替换以上已有字幕；取消勾选则保留原文件。若目标文件发生变化，需重新预览。</p>
+                  {languageChanged ? <p role="status">语言已改变，替换授权已撤销。请重新解析预览，或恢复原语言后重新选择目标并勾选。</p> : null}
                 </div>
               ) : null}
               <div className="mt-3 space-y-1">
@@ -122,6 +155,7 @@ export function SubtitlePreparationPreview({ preparation, pending, onCommit, onC
                   onChange={(event) => {
                     setLanguages((current) => ({ ...current, [file.id]: event.target.value as SubtitleLanguage }))
                     if (remoteConflict) {
+                      setReplacements((current) => ({ ...current, [file.id]: '' }))
                       setSelectedIds((current) => {
                         const next = new Set(current)
                         next.delete(file.id)
@@ -138,7 +172,7 @@ export function SubtitlePreparationPreview({ preparation, pending, onCommit, onC
               </div>
               {file.status !== 'READY' ? (
                 <p className="mt-2 text-amber-700">
-                  {file.conflict_reason === 'DUPLICATE_CANDIDATE' ? '包内有多个同名候选，请仅选一份，或修改语言后提交。' : file.status === 'AMBIGUOUS' ? '当前不支持手动选择匹配视频，此文件不可提交。' : remoteConflict ? '目标文件已存在；默认保留，明确勾选后仅替换此文件。' : file.status === 'CONFLICT' ? '目标文件冲突，此文件不可提交，请重新预览。' : '尚未匹配视频，此文件不可提交，请检查文件名后重新预览。'}
+                  {file.conflict_reason === 'DUPLICATE_CANDIDATE' ? '包内有多个同名候选，请仅选一份，或修改语言后提交。' : file.status === 'AMBIGUOUS' ? '当前不支持手动选择匹配视频，此文件不可提交。' : remoteConflict ? '同视频同语言已有字幕；默认保留，请先选择旧目标，再明确勾选替换。' : file.status === 'CONFLICT' ? '目标文件冲突，此文件不可提交，请重新预览。' : '尚未匹配视频，此文件不可提交，请检查文件名后重新预览。'}
                 </p>
               ) : null}
               {file.warnings.map((warning, warningIndex) => <p key={warningIndex} className="mt-1 break-all text-amber-700">{warning}</p>)}
@@ -148,7 +182,7 @@ export function SubtitlePreparationPreview({ preparation, pending, onCommit, onC
       </div>
 
       <p role="status" className="text-xs text-slate-500">
-        已选择 {selectedFiles.length} 个文件。{hasBlockedSelection ? '所选文件包含不可提交项，请取消选择。' : hasDuplicateSelection ? '所选文件目标名称重复，请只选一份或修改语言。' : '请确认语言与视频匹配后写入。'}
+        已选择 {selectedFiles.length} 个文件。{hasBlockedSelection ? '所选文件包含不可提交项，请取消选择。' : hasDuplicateSelection ? '所选文件的新文件名或替换目标重复、交叉，请调整选择。' : '请确认语言与视频匹配后写入。'}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" disabled={!canSubmit} onClick={() => {

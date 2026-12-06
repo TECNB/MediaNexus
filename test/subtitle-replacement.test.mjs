@@ -60,7 +60,7 @@ function mount(preview, initialPending = false) {
       useEffect() {},
     },
     '@/components/ui/button': { Button: ({ children, ...rest }) => React.createElement('button', rest, children) },
-    '@/components/ui/form-control': { SelectControl: ({ children, ...rest }) => React.createElement('select', rest, children) },
+    '@/components/ui/form-control': { SelectControl: ({ children, native: _native, ...rest }) => React.createElement('select', rest, children) },
     'lucide-react': { RefreshCcw: () => null },
   })
   let tree
@@ -96,9 +96,17 @@ function mount(preview, initialPending = false) {
     select.props.onChange({ target: { value } })
     render()
   }
+  const replacementSelect = (index) => nodes().find((node) => node.props.id === `subtitle-replace-target-${index}` && node.props.onChange)
+  function replace(index, value) {
+    const select = replacementSelect(index)
+    assert.ok(select, `replacement selector for ${index}`)
+    assert.equal(Boolean(select.props.disabled), false)
+    select.props.onChange({ target: { value } })
+    render()
+  }
   const submit = () => nodes().find((node) => node.props.onClick && node.props.variant !== 'outline')
   render()
-  return { render, nodes, checkbox, toggle, language, submit, commits, markup: () => renderToStaticMarkup(tree) }
+  return { render, nodes, checkbox, toggle, language, replacementSelect, replace, submit, commits, markup: () => renderToStaticMarkup(tree) }
 }
 
 test('default selects only READY and never grants overwrite; replacement has one labelled checkbox and exact target', () => {
@@ -133,6 +141,9 @@ test('changing language revokes replacement and disables consent until original 
   assert.match(ui.markup(), /恢复原语言|重新.*预览/)
   ui.language(0, 'chs')
   assert.equal(ui.checkbox('old').props.checked, false)
+  assert.equal(ui.checkbox('old').props.disabled, true)
+  assert.equal(ui.replacementSelect(0).props.value, '')
+  ui.replace(0, 'old.chs.srt')
   assert.equal(ui.checkbox('old').props.disabled, false)
   ui.toggle('old', true)
   ui.submit().props.onClick()
@@ -145,7 +156,7 @@ test('pending and expired previews disable selection, language and submission, i
     [preparation([file('new'), remote('old')], { expires_at: new Date(0).toISOString() }), false],
   ]) {
     const ui = mount(preview, pending)
-    for (const node of ui.nodes().filter((node) => node.type === 'input' || node.props.id?.startsWith('subtitle-language-'))) {
+    for (const node of ui.nodes().filter((node) => node.type === 'input' || node.props.id?.startsWith('subtitle-language-') || node.props.id?.startsWith('subtitle-replace-target-'))) {
       assert.equal(node.props.disabled, true)
     }
     assert.equal(ui.submit().props.disabled, true)
@@ -189,4 +200,145 @@ test('API sends replacement only per file and page uses shared guard', async () 
   assert.deepEqual(plain(request[1]), { files: [{ id: 'new' }, { id: 'old', overwrite: true }] })
   const page = readFileSync(new URL('src/pages/subtitles/index.tsx', root), 'utf8')
   assert.match(page, /if \(!canCommitSubtitleFiles\(preparation, files\)\) return/)
+})
+
+test('public commit guard requires an explicit preview candidate for cross-format replacement', () => {
+  const { canCommitSubtitleFiles } = load('src/pages/subtitles/preparation-commit.ts')
+  const preview = preparation([remote('movie', {
+    replacement_candidates: ['movie.chs.ass', 'movie.chs.srt'],
+  })])
+  assert.equal(canCommitSubtitleFiles(preview, [{ id: 'movie', overwrite: true }]), false)
+  assert.equal(canCommitSubtitleFiles(preview, [{ id: 'movie', overwrite: true, replace_name: 'movie.chs.ass' }]), true)
+  assert.equal(canCommitSubtitleFiles(preview, [{ id: 'movie', overwrite: true, replace_name: 'other.chs.ass' }]), false)
+  assert.equal(canCommitSubtitleFiles(preview, [{ id: 'movie', replace_name: 'movie.chs.ass' }]), false)
+})
+
+test('single cross-format candidate shows exact old path and new name but requires the checkbox', () => {
+  const ui = mount(preparation([remote('movie', { replacement_candidates: ['movie.chs.ass'] })]))
+  assert.equal(ui.replacementSelect(0).props.value, 'movie.chs.ass')
+  assert.equal(ui.replacementSelect(0).props.native, true)
+  assert.equal(ui.checkbox('movie').props.checked, false)
+  assert.equal(ui.submit().props.disabled, true)
+  assert.match(ui.markup(), /\/media\/show\/movie.chs.ass/)
+  assert.match(ui.markup(), /写入新文件：movie.chs.srt/)
+  assert.ok(ui.nodes().some((node) => node.type === 'label' && node.props.htmlFor === ui.replacementSelect(0).props.id))
+  ui.toggle('movie', true)
+  ui.submit().props.onClick()
+  assert.deepEqual(ui.commits, [[{ id: 'movie', overwrite: true, replace_name: 'movie.chs.ass' }]])
+})
+
+test('multiple candidates start empty and changing the target revokes existing consent', () => {
+  const ui = mount(preparation([remote('movie', { replacement_candidates: ['movie.chs.ass', 'movie.chs.srt'] })]))
+  assert.equal(ui.replacementSelect(0).props.value, '')
+  assert.equal(ui.checkbox('movie').props.checked, false)
+  assert.equal(ui.checkbox('movie').props.disabled, true)
+  ui.submit().props.onClick()
+  assert.deepEqual(ui.commits, [])
+  ui.replace(0, 'movie.chs.ass')
+  assert.equal(ui.checkbox('movie').props.checked, false)
+  ui.toggle('movie', true)
+  ui.replace(0, 'movie.chs.srt')
+  assert.equal(ui.checkbox('movie').props.checked, false)
+  assert.equal(ui.submit().props.disabled, true)
+  ui.toggle('movie', true)
+  ui.submit().props.onClick()
+  assert.deepEqual(ui.commits, [[{ id: 'movie', overwrite: true, replace_name: 'movie.chs.srt' }]])
+  ui.language(0, 'cht')
+  assert.equal(ui.replacementSelect(0).props.value, '')
+  assert.equal(ui.checkbox('movie').props.checked, false)
+  ui.language(0, 'chs')
+  assert.equal(ui.replacementSelect(0).props.value, '')
+  assert.equal(ui.checkbox('movie').props.disabled, true)
+})
+
+test('public guard blocks reuse of an old target and new/old path overlap in either order', () => {
+  const { canCommitSubtitleFiles } = load('src/pages/subtitles/preparation-commit.ts')
+  const preview = preparation([
+    remote('srt', { video_name: 'movie.mkv', final_name: 'movie.chs.srt', replacement_candidates: ['movie.chs.vtt'] }),
+    remote('ass', { video_name: 'movie.mkv', final_name: 'movie.chs.ass', extension: 'ass', replacement_candidates: ['movie.chs.vtt'] }),
+  ])
+  const selections = [{ id: 'srt', overwrite: true, replace_name: 'movie.chs.vtt' }, { id: 'ass', overwrite: true, replace_name: 'movie.chs.vtt' }]
+  assert.equal(canCommitSubtitleFiles(preview, selections), false)
+  preview.files[1].replacement_candidates = ['movie.chs.srt']
+  selections[1].replace_name = 'movie.chs.srt'
+  assert.equal(canCommitSubtitleFiles(preview, selections), false)
+  assert.equal(canCommitSubtitleFiles(preview, [...selections].reverse()), false)
+  preview.files[1].replacement_candidates = ['MOVIE.CHS.SRT']
+  selections[1].replace_name = 'MOVIE.CHS.SRT'
+  assert.equal(canCommitSubtitleFiles(preview, selections), false)
+  preview.files[1].replacement_candidates = ['movie.chs.ssa']
+  selections[1].replace_name = 'movie.chs.ssa'
+  assert.equal(canCommitSubtitleFiles(preview, selections), true)
+})
+
+test('UI blocks shared replacement targets and new/old overlap, including direct submission', () => {
+  for (const secondTarget of ['movie.chs.vtt', 'movie.chs.srt']) {
+    const ui = mount(preparation([
+      remote('srt', { video_name: 'movie.mkv', final_name: 'movie.chs.srt', replacement_candidates: ['movie.chs.vtt'] }),
+      remote('ass', { video_name: 'movie.mkv', final_name: 'movie.chs.ass', extension: 'ass', replacement_candidates: [secondTarget] }),
+    ]))
+    ui.toggle('srt', true)
+    ui.toggle('ass', true)
+    assert.equal(ui.submit().props.disabled, true)
+    assert.match(ui.markup(), /替换目标重复、交叉/)
+    ui.submit().props.onClick()
+    assert.deepEqual(ui.commits, [])
+    ui.toggle('ass', false)
+    assert.equal(ui.submit().props.disabled, false)
+  }
+})
+
+test('legacy same-name fallback stays compatible but single cross-format omission is rejected', () => {
+  const { canCommitSubtitleFiles } = load('src/pages/subtitles/preparation-commit.ts')
+  for (const replacement_candidates of [undefined, [], ['movie.chs.srt']]) {
+    assert.equal(canCommitSubtitleFiles(preparation([remote('movie', { replacement_candidates })]), [{ id: 'movie', overwrite: true }]), true)
+  }
+  const preview = preparation([remote('movie', { replacement_candidates: ['movie.chs.ass'] })])
+  assert.equal(canCommitSubtitleFiles(preview, [{ id: 'movie', overwrite: true }]), false)
+  assert.equal(canCommitSubtitleFiles(preview, [{ id: 'movie', overwrite: true, replace_name: '' }]), false)
+  assert.equal(canCommitSubtitleFiles(preview, [{ id: 'movie', overwrite: true, replace_name: 'movie.chs.ass', video_name: 'changed.mkv' }]), false)
+})
+
+test('API preserves explicit cross-format replace_name with per-file overwrite', async () => {
+  let request
+  const { commitSubtitlePreparation } = load('src/lib/api/subtitles.ts', {
+    '@/lib/java-api': { javaApiClient: { post: async (...args) => { request = args; return { data: { code: 200, data: { id: 'upload' } } } } } },
+  })
+  const files = [{ id: 'new' }, { id: 'movie', overwrite: true, replace_name: 'movie.chs.ass' }]
+  await commitSubtitlePreparation('preview-1', files)
+  assert.deepEqual(plain(request[1]), { files })
+})
+
+test('SelectControl native mode renders a labelled native select with the empty option intact', () => {
+  const { SelectControl } = load('src/components/ui/form-control.tsx', {
+    '@/lib/utils': { cn: (...values) => values.filter(Boolean).join(' ') },
+  })
+  const markup = renderToStaticMarkup(React.createElement('div', null,
+    React.createElement('label', { htmlFor: 'replacement-target' }, '替换目标'),
+    React.createElement(SelectControl, { native: true, id: 'replacement-target', value: '', onChange() {} },
+      React.createElement('option', { value: '' }, '保留已有字幕'),
+      React.createElement('option', { value: 'movie.chs.ass' }, 'movie.chs.ass'),
+    ),
+  ))
+  assert.match(markup, /<label for="replacement-target">/)
+  assert.match(markup, /<select[^>]*id="replacement-target"/)
+  assert.match(markup, /<option value="" selected="">保留已有字幕/)
+  assert.doesNotMatch(markup, /role="combobox"/)
+})
+
+test('new writes also cannot overlap a replacement target, including language-renamed writes', () => {
+  const { canCommitSubtitleFiles } = load('src/pages/subtitles/preparation-commit.ts')
+  for (const language of [undefined, 'cht']) {
+    const oldName = language ? 'movie.zh-TW.srt' : 'movie.chs.srt'
+    const preview = preparation([
+      file('new', { video_name: 'movie.mkv', final_name: 'movie.chs.srt' }),
+      remote('replace', { extension: 'ass', final_name: 'movie.chs.ass', replacement_candidates: [oldName] }),
+    ])
+    const files = [
+      { id: 'new', ...(language ? { language } : {}) },
+      { id: 'replace', overwrite: true, replace_name: oldName },
+    ]
+    assert.equal(canCommitSubtitleFiles(preview, files), false)
+    assert.equal(canCommitSubtitleFiles(preview, [...files].reverse()), false)
+  }
 })
