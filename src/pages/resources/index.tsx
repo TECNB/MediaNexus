@@ -1282,7 +1282,7 @@ export function ResourceSearchPage() {
     if (!autoReleaseConfirmation || autoReleaseConfirmation.isSubmitting) {
       return
     }
-    if (isReleaseSelectionDisabled(release)) return
+    if (isReleaseSelectionDisabled(release, true)) return
 
     setAutoReleaseConfirmation({
       ...autoReleaseConfirmation,
@@ -1295,13 +1295,10 @@ export function ResourceSearchPage() {
       return
     }
 
-    if (autoReleaseConfirmation.libraryPresence?.exists) {
-      return
-    }
-
     const selection = autoReleaseConfirmation
     const release = selection.release
-    if (!release || isReleaseSelectionDisabled(release)) return
+    if (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled) return
+    if (!release || isReleaseSelectionDisabled(release, true)) return
     const acceptUnverifiedRisk = requiresUnverifiedRisk(release)
     if (acceptUnverifiedRisk && !window.confirm(unverifiedReleaseWarning)) return
     const commonPayload = {
@@ -1638,7 +1635,7 @@ export function ResourceSearchPage() {
           <ReleaseComparisonProgress key={selection.comparison?.id ?? selection.itemKey} comparison={selection.comparison} items={selection.releases} disabled={selection.isSubmitting} onUpdate={(data) => setAutoReleaseConfirmation(current => {
             if (!current || current.comparison?.id !== data.comparison?.id) return current
             const previousChoice = current.release && data.items.find(item => item.download_ref === current.release?.download_ref)
-            return { ...current, releases: data.items, comparison: data.comparison, query: data.query, release: previousChoice && !isReleaseSelectionDisabled(previousChoice) ? previousChoice : data.items.find(item => item.download_ref === data.comparison?.recommended_ref && !isReleaseSelectionDisabled(item)) ?? null }
+            return { ...current, releases: data.items, comparison: data.comparison, query: data.query, release: previousChoice && !isReleaseSelectionDisabled(previousChoice, true) ? previousChoice : data.items.find(item => item.download_ref === data.comparison?.recommended_ref && !isReleaseSelectionDisabled(item)) ?? null }
           })} />
           {!release && <p role="status" className="mt-3 text-sm text-slate-600">当前没有选中的可用推荐；可等待比较、明确续查或手工选择候选。这不代表没有资源。</p>}
           {selection.libraryPresence?.exists ? (
@@ -1647,7 +1644,9 @@ export function ResourceSearchPage() {
               {selection.mediaType === 'series' && selection.seasonNumber
                 ? `《${selection.libraryPresence.matched_title || selection.item.title}》第 ${selection.seasonNumber} 季`
                 : `《${selection.libraryPresence.matched_title || selection.item.title}》`}
-              ，禁止重复入库。当前按作品与季度判断，不支持多质量版本。
+              {selection.libraryPresence.manual_replacement_enabled
+                ? `。下载后如需替换同盘旧版，请在任务详情中确认${selection.mediaType === 'series' ? '整季' : '整部电影'}替换。`
+                : '，当前不允许重复入库。'}
             </div>
           ) : null}
 
@@ -1667,7 +1666,7 @@ export function ResourceSearchPage() {
                 <div key={releaseCandidateKey(candidate, index)} className="min-w-0">
                   <button
                     type="button"
-                    disabled={selection.isSubmitting || isReleaseSelectionDisabled(candidate)}
+                    disabled={selection.isSubmitting || isReleaseSelectionDisabled(candidate, true)}
                     aria-pressed={isSelected}
                     onClick={() => handleSelectAutoReleaseCandidate(candidate)}
                     className={cn(
@@ -1723,7 +1722,8 @@ export function ResourceSearchPage() {
             <Button
               type="button"
               disabled={
-                selection.isSubmitting || !release || isReleaseSelectionDisabled(release) || Boolean(selection.libraryPresence?.exists)
+                selection.isSubmitting || isReleaseSelectionDisabled(release, true) ||
+                Boolean(selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled)
               }
               onClick={handleConfirmAutoRelease}
               className="rounded-xl bg-slate-950 text-white shadow-none hover:bg-slate-800"
@@ -1731,7 +1731,7 @@ export function ResourceSearchPage() {
               {selection.isSubmitting
                 ? '正在创建任务…'
                 : selection.libraryPresence?.exists
-                  ? '媒体已存在，禁止入库'
+                  ? selection.libraryPresence.manual_replacement_enabled ? '继续下载新资源' : '媒体已存在，禁止入库'
                   : '确认入库'}
             </Button>
           </div>

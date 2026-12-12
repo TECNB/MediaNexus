@@ -248,6 +248,8 @@ test('LTX task detail labels source and hides unsupported Adult recovery for eve
       'react-router-dom': router,
       '@/lib/java-api': apiError,
       '@/lib/api/task-center': { getOpenListTaskCenterDetail: async () => detail },
+      '@/lib/use-auth': { useAuth: () => ({ user: { id: 1, role: 'ADMIN' } }) },
+      '@/lib/release-selection': {},
       '@/lib/task-log': { aggregateTaskLogs: () => ({ stages: [], issues: [], conclusion: {}, logs: [] }), isTaskDelivering: () => false, sanitizeLogText: value => value, structuredLogDetail: () => '' },
     })
     try {

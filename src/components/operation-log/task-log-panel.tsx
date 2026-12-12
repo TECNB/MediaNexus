@@ -1,18 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type RefObject, type UIEvent } from 'react'
-import { AlertTriangle, CheckCircle2, Circle, Copy, Download, Loader2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type UIEvent } from 'react'
+import { AlertTriangle, CheckCircle2, ChevronDown, Copy, Download, Loader2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { listOpenListTaskCenterLogs } from '@/lib/api/task-center'
 import { copyTextToClipboard } from '@/lib/copy-to-clipboard'
 import {
-  aggregateTaskLogs, collectTaskLogHistory, exportTaskLogs, formatLogTime,
+  collectTaskLogHistory, exportTaskLogs, formatLogTime,
   isTechnicalLog, isWarningLog, sanitizeLogText, structuredLogDetail,
   type TaskLogSnapshot,
 } from '@/lib/task-log'
 import { cn } from '@/lib/utils'
 import type { OpenListTaskCenterLog } from '@/types/task-center'
 
-type TaskLogPanelProps = {
+export type TaskLogPanelProps = {
+  tabs?: ReactNode
+  locate?: (log: OpenListTaskCenterLog) => ReactNode
   task: TaskLogSnapshot
   taskType: string
   logs: OpenListTaskCenterLog[]
@@ -44,22 +46,44 @@ function LogEntry({ log }: { log: OpenListTaskCenterLog }) {
   )
 }
 
-// The parent keys this panel by task identity, resetting DEBUG and filters on navigation.
-export function TaskLogPanel({ task, taskType, logs, lastWarning, hasOlder, hasNewer, isPolling, isLoadingOlder, onLoadOlder, onLoadNewer, onHistoryLoaded, scrollContainerRef, onLogsScroll }: TaskLogPanelProps) {
+function EventRow({ log, link }: { log: OpenListTaskCenterLog; link?: ReactNode }) {
+  const message = sanitizeLogText(log.message)
+  const [label, ...description] = message.split(/ · |，(?=等待整理)/)
+  const progress = description.join(' · ').match(/^下载进度 (\d+(?:\.\d+)?)%$/)
+  const warning = isWarningLog(log)
+  const time = formatLogTime(log.created_at)
+  return (
+    <li className="group flex items-start gap-1.5 text-xs leading-5 sm:gap-3 sm:text-sm">
+      <time className="shrink-0 tabular-nums text-slate-600 max-sm:text-[11px]" title={time}>{time.match(/\d{2}:\d{2}:\d{2}/)?.[0] ?? time}</time>
+      <div className="relative flex w-4 shrink-0 self-stretch justify-center pt-0.5 after:absolute after:bottom-0 after:top-5 after:border-l after:border-slate-200 group-last:after:hidden">
+        {warning ? <AlertTriangle className="h-4 w-4 text-amber-700" /> : <CheckCircle2 className="h-4 w-4 text-emerald-700" />}
+      </div>
+      <div className="min-w-0 flex-1 pb-4 [overflow-wrap:anywhere]">
+        <b className={warning ? 'text-amber-900' : 'text-slate-900'}>{label || sanitizeLogText(log.stage)}</b>
+        {progress ? <>
+          <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 font-semibold text-blue-700"><span className="sr-only">下载进度 </span>{progress[1]}%</span>
+          <div className="mt-1.5 h-1 w-24 max-w-full overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-500" style={{ width: `${Number(progress[1])}%` }} /></div>
+        </> : description.length > 0 && <p className="text-slate-600">{description.join(' · ')}</p>}
+        {warning && log.detail && <p className="whitespace-pre-wrap text-xs text-amber-800">{structuredLogDetail(log.detail)}</p>}
+      </div>
+      {link}
+    </li>
+  )
+}
+
+export function TaskLogPanel({ task, taskType, tabs, locate, logs, lastWarning, hasOlder, hasNewer, isPolling, isLoadingOlder, onLoadOlder, onLoadNewer, onHistoryLoaded, scrollContainerRef, onLogsScroll }: TaskLogPanelProps) {
   const [debug, setDebug] = useState(false)
-  const [warningsOnly, setWarningsOnly] = useState(false)
   const [busy, setBusy] = useState<'history' | 'copy' | 'download' | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const requestRef = useRef<AbortController | null>(null)
   useEffect(() => () => requestRef.current?.abort(), [])
   const incomplete = hasOlder || hasNewer
-  const summary = useMemo(() => aggregateTaskLogs(task, logs, !incomplete), [task, logs, incomplete])
-  const issues = useMemo(() => {
-    if (!lastWarning || lastWarning.task_id !== task.id || summary.issues.some(log => log.id === lastWarning.id)) return summary.issues
-    return [...summary.issues, lastWarning].sort((a, b) => a.id - b.id)
-  }, [lastWarning, summary.issues, task.id])
-  const visibleLogs = warningsOnly ? issues : logs
+  const visibleLogs = useMemo(() => {
+    const entries = logs.filter(log => log.task_id === task.id && (debug || !isTechnicalLog(log)))
+    if (!debug && lastWarning?.task_id === task.id && !entries.some(log => log.id === lastWarning.id)) entries.push(lastWarning)
+    return entries.sort((a, b) => a.id - b.id)
+  }, [debug, logs, task.id, lastWarning])
   const technicalCount = logs.filter(isTechnicalLog).length
 
   async function readHistory(action: 'history' | 'copy' | 'download') {
@@ -99,61 +123,40 @@ export function TaskLogPanel({ task, taskType, logs, lastWarning, hasOlder, hasN
   }
 
   return (
-    <section aria-label="任务日志" className="min-w-0 rounded-[28px] bg-white p-4 shadow-[0_18px_40px_rgba(15,23,42,0.035)] sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h3 className="text-lg font-semibold text-slate-950">任务日志</h3>
-          <span className="text-xs text-slate-500">{isPolling ? '轮询中' : '已停止'}</span>
-        </div>
-        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
-          <input type="checkbox" role="switch" aria-label="DEBUG 详情" checked={debug} onChange={event => setDebug(event.target.checked)} className="h-5 w-5 accent-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-slate-950" />
-          DEBUG 详情
+    <section aria-label="执行日志" className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 border-b border-slate-200 px-2 sm:px-4">
+        {tabs}
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-1 text-xs font-medium text-slate-600">
+          <input type="checkbox" role="switch" aria-label="DEBUG 详情" checked={debug} onChange={event => setDebug(event.target.checked)} className="h-4 w-4 accent-slate-950" />
+          DEBUG<span className="hidden sm:inline">详情</span>
         </label>
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={warningsOnly} onChange={event => setWarningsOnly(event.target.checked)} className="h-4 w-4 accent-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4" />
-          只看警告/错误
-        </label>
-        <Button type="button" variant="outline" className="min-h-11 rounded-xl" disabled={busy !== null} onClick={() => void readHistory('copy')}><Copy className="h-4 w-4" />复制脱敏日志</Button>
-        <Button type="button" variant="outline" className="min-h-11 rounded-xl" disabled={busy !== null} onClick={() => void readHistory('download')}><Download className="h-4 w-4" />下载脱敏日志</Button>
-        {busy ? <Loader2 aria-label="正在读取历史" className="h-4 w-4 animate-spin text-slate-500" /> : null}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3 text-xs text-slate-600 sm:px-4">
+        <span>按发生时间排列 · {visibleLogs.length} 条{isPolling && ' · 更新中'}</span>
+        <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-blue-700" onClick={() => {
+          const container = scrollContainerRef.current
+          if (container) container.scrollTop = container.scrollHeight
+          if (hasNewer) onLoadNewer()
+        }}>查看最新 <ChevronDown className="h-3.5 w-3.5" /></button>
       </div>
-      {incomplete ? (
-        <div className="mt-4 rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
-          当前历史尚未读全，阶段信息仅来自已读取记录，暂不计算阶段耗时。最新页可能仅含 DEBUG，早期阶段和警告可能位于更早历史。
-          <Button type="button" variant="outline" className="mt-2 min-h-11 rounded-xl" disabled={busy !== null} onClick={() => void readHistory('history')}>读取全部历史并汇总</Button>
-        </div>
-      ) : null}
-      {notice ? <p role="status" className="mt-3 break-words text-sm leading-6 text-slate-600">{notice}</p> : null}
-      {error ? <p role="alert" className="mt-3 text-sm leading-6 text-rose-700">{error}</p> : null}
-      {task.error_message || task.status === 'PARTIAL_SUCCESS' || task.status === 'FAILED' || task.status === 'INTERRUPTED' ? (
-        <div className="mt-4 flex gap-2 rounded-xl bg-rose-50 p-3 text-sm leading-6 text-rose-800"><AlertTriangle className="mt-1 h-4 w-4 shrink-0" /><p className="min-w-0 break-words">需要处理：{sanitizeLogText(task.error_message || (task.status === 'PARTIAL_SUCCESS' ? '任务部分完成，请检查警告和失败记录。' : '任务失败或中断，请检查失败记录。'))}</p></div>
-      ) : null}
-      {!debug && issues.length > 0 ? <p role="status" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">此任务有 {issues.length} 条已读取的警告 / 错误，请查看下方异常记录。</p> : null}
-      {debug ? <p className="mt-4 text-xs leading-6 text-slate-500">仅查看此任务已采集的原始技术记录（已脱敏），不会启用全站 DEBUG 或补录旧日志。旧记录没有毫秒时保留原时间精度。已读取技术记录 {technicalCount} 条；未采集的技术日志无法补录。</p> : null}
-      <div ref={scrollContainerRef} onScroll={onLogsScroll} tabIndex={0} aria-label={debug ? 'DEBUG 日志记录' : '任务阶段与异常记录'} className="mt-4 max-h-[640px] min-w-0 space-y-4 overflow-y-auto overscroll-contain rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500">
-        {hasOlder ? <div className="flex justify-center"><Button type="button" variant="outline" className="min-h-11 rounded-xl" disabled={isLoadingOlder || busy !== null} onClick={onLoadOlder}>{isLoadingOlder ? '正在读取…' : '加载更早日志'}</Button></div> : null}
-        {!debug && !warningsOnly ? (
-          <ol className="space-y-3" aria-label="五阶段进度">
-            {summary.stages.map(stage => (
-              <li key={stage.key} className={cn('flex min-w-0 gap-3 rounded-xl border p-4', summary.currentStage === stage.key ? 'border-slate-400 bg-slate-50' : 'border-slate-100')}>
-                {stage.completed ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-slate-700" /> : summary.currentStage === stage.key && ['FAILED', 'INTERRUPTED', 'PARTIAL_SUCCESS'].includes(task.status) ? <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" /> : <Circle className="mt-0.5 h-5 w-5 shrink-0 text-slate-400" />}
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold text-slate-950">{stage.label}{summary.currentStage === stage.key && task.status !== 'SUCCEEDED' ? ' · 当前阶段' : ''}</h4><span className="text-xs text-slate-500">{stage.durationMs === null ? '耗时未确认' : `阶段用时 ${(stage.durationMs / 1000).toLocaleString('zh-CN', { maximumFractionDigits: 3 })} 秒`}</span></div>
-                  {stage.durationMs !== null ? <p className="mt-1 text-xs text-slate-500">按阶段记录计算</p> : null}
-                  <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-600 [overflow-wrap:anywhere]">{stage.message}</p>
-                  {stage.detail ? <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-6 text-slate-500 [overflow-wrap:anywhere]">{stage.detail}</p> : null}
-                  {stage.timestamp ? <time className="mt-1 block break-all text-xs text-slate-400">{formatLogTime(stage.timestamp)}</time> : null}
-                </div>
-              </li>
-            ))}
-          </ol>
-        ) : null}
-        {debug ? <ul className="space-y-3">{visibleLogs.map(log => <LogEntry key={log.id} log={log} />)}</ul> : null}
-        {!debug && issues.length > 0 ? <div><h4 className="mb-3 text-sm font-semibold text-amber-800">警告 / 错误 · {issues.length} 条已读取</h4><ul className="space-y-3">{issues.map(log => <LogEntry key={log.id} log={log} />)}</ul></div> : null}
-        {(debug && visibleLogs.length === 0) || (!debug && warningsOnly && issues.length === 0) ? <p className="p-4 text-sm text-slate-500">{incomplete ? '已读取范围没有匹配记录，可继续加载历史。' : '没有匹配记录。'}</p> : null}
-        {hasNewer ? <Button type="button" variant="outline" className="min-h-11 rounded-xl" onClick={onLoadNewer}>读取后续日志</Button> : null}
+      {incomplete && <div className="m-3 rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-900">
+        历史尚未读全，缺少记录的阶段耗时未知。
+        <Button type="button" variant="outline" className="ml-1 min-h-11 rounded-xl" disabled={busy !== null} onClick={() => void readHistory('history')}>读取全部历史</Button>
+      </div>}
+      {debug && <p className="px-4 pt-3 text-xs leading-6 text-slate-500">已读取 {technicalCount} 条技术记录。仅展示本任务已采集的脱敏记录，旧日志无法补录。</p>}
+      <div key={String(debug)} ref={scrollContainerRef} onScroll={onLogsScroll} tabIndex={0} aria-label={debug ? 'DEBUG 日志记录' : '按时间正序的执行日志'} className="max-h-[min(65vh,640px)] min-w-0 space-y-3 overflow-y-auto overscroll-contain px-2 py-4 focus-visible:outline-blue-600 sm:px-4">
+        {hasOlder && <Button type="button" variant="outline" disabled={isLoadingOlder || busy !== null} onClick={onLoadOlder}>{isLoadingOlder ? '正在读取…' : '加载更早日志'}</Button>}
+        {debug ? <ul className="space-y-3">{visibleLogs.map(log => <LogEntry key={log.id} log={log} />)}</ul>
+          : <ol>{visibleLogs.map(log => <EventRow key={log.id} log={log} link={locate?.(log)} />)}</ol>}
+        {!visibleLogs.length && <p className="p-4 text-sm text-slate-500">{incomplete ? '当前范围没有匹配记录。' : '暂无执行记录。'}</p>}
+        {hasNewer && <Button type="button" variant="outline" onClick={onLoadNewer}>读取后续日志</Button>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-3 py-1">
+        <Button type="button" variant="ghost" className="min-h-11 px-1 text-xs text-slate-600" disabled={busy !== null} onClick={() => void readHistory('copy')}><Copy className="h-4 w-4" />复制脱敏日志</Button>
+        <Button type="button" variant="ghost" className="min-h-11 px-1 text-xs text-slate-600" disabled={busy !== null} onClick={() => void readHistory('download')}><Download className="h-4 w-4" />下载脱敏日志</Button>
+        {busy && <Loader2 aria-label="正在读取历史" className="h-4 w-4 animate-spin text-slate-500" />}
+        {notice && <p role="status" className="text-sm text-slate-600">{notice}</p>}
+        {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
       </div>
     </section>
   )

@@ -43,6 +43,7 @@ import {
 } from '@/data/mock-magnet-ingest'
 import { useAuth } from '@/lib/use-auth'
 import { checkMediaLibraryIngestAllowed } from '@/lib/media-library-presence'
+import { submitManualMagnet } from '@/lib/release-selection'
 import { cn } from '@/lib/utils'
 import type {
   AdultMagnetCategory,
@@ -1799,6 +1800,7 @@ function MagnetIngestContent() {
           season_number: selectedSeasonNumber,
         },
         selectedSeries.title,
+        true,
       )
       if (!isIngestAllowed) {
         setSubmitStatus('idle')
@@ -1806,7 +1808,8 @@ function MagnetIngestContent() {
       }
 
       try {
-        const task = await createSeriesMagnetIngest(payload)
+        const task = await submitManualMagnet(risk => createSeriesMagnetIngest({ ...payload, ...risk }))
+        if (!task) return setSubmitStatus('idle')
         const successMessage = `剧集任务已创建：${task.id}`
 
         setSubmitStatus('success')
@@ -1871,6 +1874,7 @@ function MagnetIngestContent() {
           season_number: payload.season_number,
         },
         selectedAnime.title,
+        true,
       )
       if (!isIngestAllowed) {
         setSubmitStatus('idle')
@@ -1878,7 +1882,8 @@ function MagnetIngestContent() {
       }
 
       try {
-        const task = await createAnimeMagnetIngestTask(payload)
+        const task = await submitManualMagnet(risk => createAnimeMagnetIngestTask({ ...payload, ...risk }))
+        if (!task) return setSubmitStatus('idle')
         const successMessage = `动漫整季任务已创建：${task.id}`
 
         setSubmitStatus('success')
@@ -1936,6 +1941,7 @@ function MagnetIngestContent() {
         tmdb_id: selectedMovie.tmdb_id,
       },
       selectedMovie.title,
+      true,
     )
     if (!isIngestAllowed) {
       setSubmitStatus('idle')
@@ -1943,7 +1949,8 @@ function MagnetIngestContent() {
     }
 
     try {
-      const task = await createMovieMagnetIngest(payload)
+      const task = await submitManualMagnet(risk => createMovieMagnetIngest({ ...payload, ...risk }))
+      if (!task) return setSubmitStatus('idle')
       const successMessage = `电影任务已创建：${task.id}`
 
       setSubmitStatus('success')

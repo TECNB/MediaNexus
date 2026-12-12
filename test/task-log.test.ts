@@ -108,7 +108,7 @@ test('encoded credentials, relative signatures and nested sensitive fields stay 
   assert.match(detail, /example\.test\/api/)
 })
 
-test('panel defaults to five stages; DEBUG is local-only, warning filter and errors work without write requests', () => {
+test('panel shows chronological queries and confirmation, DEBUG stays local without a warning filter', () => {
   const states: unknown[] = []
   let index = 0
   let reads = 0
@@ -128,11 +128,12 @@ test('panel defaults to five stages; DEBUG is local-only, warning filter and err
     if (name === 'lucide-react') return new Proxy({}, { get: () => 'svg' })
     throw new Error(`unexpected dependency ${name}`)
   } })
-  const props = { task, taskType: 'MOVIE', logs: [log(1, 'created'), log(2, 'debug.http', 'technical-record', 'DEBUG'), log(3, 'organizing.failed', '历史失败', 'ERROR')], lastWarning: null, hasOlder: true, hasNewer: false, isPolling: false, isLoadingOlder: false, onLoadOlder() {}, onLoadNewer() {}, onHistoryLoaded() {}, scrollContainerRef: { current: null }, onLogsScroll() {} }
+  const props = { task, taskType: 'MOVIE', logs: [log(5, 'scheduling', '确认下载成功'), log(1, 'created'), log(2, 'debug.http', 'technical-record', 'DEBUG'), log(3, 'scheduling', '第一次查询 · 下载进度 94%'), log(4, 'scheduling', '第二次查询 · 下载进度 100%'), log(6, 'organizing.failed', '历史失败', 'ERROR')], lastWarning: null, hasOlder: true, hasNewer: false, isPolling: false, isLoadingOlder: false, onLoadOlder() {}, onLoadNewer() {}, onHistoryLoaded() {}, scrollContainerRef: { current: null }, onLogsScroll() {} }
   const render = () => { index = 0; return exports.TaskLogPanel(props) }
   const initial = render()
   const html = renderToStaticMarkup(initial)
-  assert.match(html, /五阶段进度/)
+  assert.match(html, /created.*第一次查询.*94%.*第二次查询.*100%.*确认下载成功/)
+  assert.doesNotMatch(html, /只看/)
   assert.match(html, /历史失败/)
   assert.match(html, /尚未读全/)
   assert.doesNotMatch(html, /technical-record/)
@@ -152,12 +153,10 @@ test('panel defaults to five stages; DEBUG is local-only, warning filter and err
   assert.match(debugHtml, /无法补录/)
   assert.doesNotMatch(debugHtml, /五阶段进度/)
   assert.equal(reads, 0)
-  states[1] = true
-  const warningHtml = renderToStaticMarkup(render())
-  assert.match(warningHtml, /历史失败/)
-  assert.doesNotMatch(warningHtml, /technical-record/)
+  assert.match(debugHtml, /历史失败/)
+  assert.doesNotMatch(debugHtml, /只看/)
   states.length = 0
-  assert.match(renderToStaticMarkup(render()), /五阶段进度/)
+  assert.doesNotMatch(renderToStaticMarkup(render()), /technical-record/)
   assert.match(readFileSync(new URL('../src/pages/tasks/detail.tsx', import.meta.url), 'utf8'), /key=\{taskIdentity\(detail\)\}/)
   assert.match(readFileSync(new URL('../src/router/index.tsx', import.meta.url), 'utf8'), /element: <LegacyResourceIngestRedirect/)
 })

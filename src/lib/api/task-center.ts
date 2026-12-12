@@ -13,6 +13,7 @@ import type {
   OpenListTaskCenterListParams,
   OpenListTaskCenterLogsData,
   OpenListTaskCenterTaskType,
+  TaskDecision,
 } from '@/types/task-center'
 import type {
   QuarkTaskCenterAction,
@@ -104,6 +105,28 @@ export async function getOpenListTaskCenterDetail(
   }
 }
 
+export async function decideOpenListTask(
+  taskType: OpenListTaskCenterTaskType,
+  taskId: string,
+  action: TaskDecision,
+  revision: number,
+  signal?: AbortSignal,
+) {
+  try {
+    const { data } = await javaApiClient.post<JavaApiResponse<OpenListTaskCenterDetail>>(
+      `/api/v1/task-center/openlist-ingest/tasks/${taskType.toLowerCase()}/${encodeURIComponent(taskId)}/decisions`,
+      { action, revision }, { signal },
+    )
+    if (data.code !== 200 || data.data?.id !== taskId || data.data.task_type !== taskType || !Array.isArray(data.data.logs)) {
+      throw new Error(data.message || '未能确认操作结果，请刷新任务。')
+    }
+    return data.data
+  } catch (error) {
+    if (isJavaRequestCanceledError(error)) throw error
+    throw new Error(getJavaErrorMessage(error) || '操作结果待核实，请刷新任务。')
+  }
+}
+
 export async function listOpenListTaskCenterLogs(
   taskType: OpenListTaskCenterTaskType | string,
   taskId: string,
@@ -185,6 +208,7 @@ export async function replaceOpenListManualMagnet(
   taskType: OpenListTaskCenterTaskType | string,
   taskId: string,
   magnet: string,
+  acceptUnverifiedRisk = false,
 ): Promise<OpenListManualMagnetRetryResult> {
   try {
     const response = await javaApiClient.post<
@@ -193,7 +217,7 @@ export async function replaceOpenListManualMagnet(
       `/api/v1/task-center/openlist-ingest/tasks/${encodeURIComponent(
         taskType.toLowerCase(),
       )}/${encodeURIComponent(taskId)}/manual-magnet-retries/replace-magnet`,
-      { magnet },
+      { magnet, ...(acceptUnverifiedRisk ? { accept_unverified_risk: true } : {}) },
     )
 
     if (

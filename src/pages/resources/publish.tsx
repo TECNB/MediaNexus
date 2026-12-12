@@ -571,7 +571,7 @@ export function ResourcePublishPage() {
     if (loadState.status !== 'success') return
     const requestId = releaseSearchRequestIdRef.current
     const signal = activeReleaseSearchControllerRef.current?.signal
-    if (isReleaseSelectionDisabled(release)) return
+    if (isReleaseSelectionDisabled(release, !pageState?.bgmOperation)) return
     const acceptUnverifiedRisk = requiresUnverifiedRisk(release)
     if (acceptUnverifiedRisk && !window.confirm(unverifiedReleaseWarning)) return
 
@@ -589,6 +589,7 @@ export function ResourcePublishPage() {
             activeMediaType === 'series' ? seasonNumber : null,
         },
         item!.title,
+        !pageState?.bgmOperation,
       )
       if (!isIngestAllowed) {
         setSubmitState((current) => ({
@@ -884,7 +885,7 @@ export function ResourcePublishPage() {
 
                   <Button
                     type="button"
-                    disabled={isSubmitting || isReleaseSelectionDisabled(release) || loadState.status === 'loading'}
+                    disabled={isSubmitting || isReleaseSelectionDisabled(release, !pageState?.bgmOperation) || loadState.status === 'loading'}
                     onClick={() => handleSubmit(release, key)}
                     className="h-10 shrink-0 rounded-lg bg-slate-950 px-4 text-xs font-semibold text-white shadow-none hover:bg-slate-800"
                   >

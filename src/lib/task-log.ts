@@ -34,6 +34,8 @@ export function taskStage(stage: string): TaskStage | null {
   if (/^ltx_(downloaded|verified|backup_intent|backed_up|move_intent|moved|rename_intent|published|restore_original_intent)$/.test(ltxStage)) return 'organizing'
   if (/^ltx_(delivery_intent|delivering|delivered|delete_backup_intent|backup_deleted|delete_temp_intent|temp_deleted)$/.test(ltxStage)) return 'delivery'
   if (ltxStage === 'ltx_done') return 'succeeded'
+  if (ltxStage === 'strm_delivery') return 'delivery'
+  if (/^(identity_confirm|replace_confirm|missing_confirm|review|stopped|rejected)$/.test(ltxStage)) return 'organizing'
   const prefix = stage.toLowerCase().split(/[._:/-]/)[0]
   if (prefix === 'submitted' || prefix === 'download') return 'downloading'
   if (prefix === 'done' || prefix === 'success') return 'succeeded'
@@ -184,12 +186,13 @@ type HistoryPage = { logs: OpenListTaskCenterLog[]; has_older: boolean; has_newe
 export async function collectTaskLogHistory(
   taskId: string,
   readPage: (params: { beforeId?: number; limit: number }) => Promise<HistoryPage>,
+  latestPage?: HistoryPage,
 ) {
   const byId = new Map<number, OpenListTaskCenterLog>()
   let beforeId: number | undefined
   let throughId: number | null = null
   do {
-    const page = await readPage({ beforeId, limit: 100 })
+    const page: HistoryPage = beforeId === undefined && latestPage ? latestPage : await readPage({ beforeId, limit: 100 })
     if (beforeId === undefined && page.has_newer) throw new Error('未读取到最新日志，不能导出完整历史，请重试。')
     if (page.logs.some(log => log.task_id !== taskId)) throw new Error('日志任务不一致，已停止读取。')
     const ids = page.logs.map(log => log.id)

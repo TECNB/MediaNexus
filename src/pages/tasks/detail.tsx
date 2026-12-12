@@ -3,17 +3,17 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowLeft,
-  CloudUpload,
-  GitBranch,
   Loader2,
   RotateCcw,
   Send,
 } from 'lucide-react'
 
 import { PageContainer } from '@/components/layout/page-container'
-import { TaskLogPanel } from '@/components/operation-log/task-log-panel'
+import { magnetHint } from '@/components/task-center/execution-format'
+import { TaskExecutionView } from '@/components/task-center/task-execution'
 import { Button } from '@/components/ui/button'
 import {
+  decideOpenListTask,
   getOpenListTaskCenterDetail,
   listOpenListTaskCenterLogs,
   replaceOpenListManualMagnet,
@@ -21,14 +21,14 @@ import {
   reuseOriginalOpenListManualMagnet,
 } from '@/lib/api/task-center'
 import { isJavaRequestCanceledError } from '@/lib/java-api'
-import { cn } from '@/lib/utils'
-import { aggregateTaskLogs, isTaskDelivering, sanitizeLogText, structuredLogDetail } from '@/lib/task-log'
+import { submitManualMagnet } from '@/lib/release-selection'
+import { useAuth } from '@/lib/use-auth'
+import { collectTaskLogHistory, sanitizeLogText, structuredLogDetail } from '@/lib/task-log'
 import type { MagnetIngestTaskStatus } from '@/types/magnet-ingest'
 import type {
-  OpenListTaskCenterAttempt,
+  TaskDecision,
   OpenListTaskCenterDetail,
   OpenListTaskCenterLog,
-  OpenListTaskCenterProductType,
 } from '@/types/task-center'
 
 type PageStatus = 'loading' | 'success' | 'error'
@@ -45,77 +45,15 @@ const DETAIL_POLL_INTERVAL_MS = 2000
 const LOG_PAGE_SIZE = 100
 const supportedTaskTypes = new Set(['movie', 'series', 'anime', 'adult'])
 
-const terminalStatuses = new Set<MagnetIngestTaskStatus>([
-  'SUCCEEDED',
-  'PARTIAL_SUCCESS',
-  'FAILED',
-  'INTERRUPTED',
-])
-
 const recoverableStatuses = new Set<MagnetIngestTaskStatus>([
   'FAILED',
   'INTERRUPTED',
   'PARTIAL_SUCCESS',
 ])
 
-const taskStatusCopy: Record<MagnetIngestTaskStatus, string> = {
-  PENDING: '等待中',
-  SUBMITTED: '已提交',
-  DOWNLOADING: '下载中',
-  ORGANIZING: '整理中',
-  SUCCEEDED: '已完成',
-  PARTIAL_SUCCESS: '部分完成',
-  FAILED: '失败',
-  INTERRUPTED: '已中断',
-}
-
-const productTypeCopy: Record<OpenListTaskCenterProductType, string> = {
-  MOVIE: '电影入库',
-  SERIES: '剧集入库',
-  ANIME: '动漫整季入库',
-  ADULT: 'Adult 批量入库',
-}
-
-const sourceTypeCopy: Record<string, string> = {
-  MANUAL_MAGNET: '手动磁力',
-  PROWLARR_RELEASE: '发布资源',
-  PANSOU: '盘搜磁力',
-  JAVDB_AUTOMATION: 'JAVDB 自动化',
-  LTX: 'LTX 原位替换',
-  AUTOBANGUMI: '动漫追更',
-}
-
-
 function normalizeTaskType(value: string | undefined) {
   const normalized = value?.trim().toLowerCase()
   return normalized && supportedTaskTypes.has(normalized) ? normalized : null
-}
-
-function isTerminalStatus(status: MagnetIngestTaskStatus) {
-  return terminalStatuses.has(status)
-}
-
-function formatTime(value: string | null) {
-  if (!value) {
-    return '-'
-  }
-
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) {
-    return '-'
-  }
-
-  return date.toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  })
-}
-
-function sourceLabel(sourceType: string) {
-  return sourceTypeCopy[sourceType] ?? sourceType
 }
 
 function taskIdentity(detail: OpenListTaskCenterDetail) {
@@ -152,125 +90,6 @@ function mergeLogs(
 }
 
 
-function StatusPill({ status, delivering }: { status: MagnetIngestTaskStatus; delivering: boolean }) {
-  const isTerminal = isTerminalStatus(status)
-  const isFailure = status === 'FAILED' || status === 'INTERRUPTED'
-
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold',
-        isFailure
-          ? 'bg-rose-50 text-rose-600'
-          : isTerminal
-            ? 'bg-emerald-50 text-emerald-600'
-            : 'bg-slate-100 text-slate-700',
-      )}
-    >
-      <span
-        className={cn(
-          'h-1.5 w-1.5 rounded-full',
-          isFailure
-            ? 'bg-rose-500'
-            : isTerminal
-              ? 'bg-emerald-500'
-              : 'bg-slate-500',
-        )}
-      />
-      {delivering ? '入库中' : taskStatusCopy[status] ?? status}
-    </span>
-  )
-}
-
-function StatBlock({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-2xl bg-slate-100 px-4 py-3">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-        {label}
-      </p>
-      <p className="mt-1 truncate text-sm font-semibold text-slate-950">
-        {value}
-      </p>
-    </div>
-  )
-}
-
-function AttemptSourceLabel({
-  attempt,
-  attempts,
-}: {
-  attempt: OpenListTaskCenterAttempt
-  attempts: OpenListTaskCenterAttempt[]
-}) {
-  if (!attempt.retry_of_task_type || !attempt.retry_of_task_id) {
-    return null
-  }
-
-  const sourceIndex = attempts.findIndex(
-    (candidate) =>
-      candidate.task_type === attempt.retry_of_task_type &&
-      candidate.id === attempt.retry_of_task_id,
-  )
-
-  if (sourceIndex < 0) {
-    return null
-  }
-
-  return (
-    <span className="text-xs font-medium text-slate-500">
-      来源：第 {sourceIndex + 1} 次
-    </span>
-  )
-}
-
-function AttemptChain({ detail }: { detail: OpenListTaskCenterDetail }) {
-  const attempts = detail.attempt_chain.attempts
-
-  return (
-    <section className="rounded-[28px] bg-white p-5 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
-      <div className="flex items-center gap-2 text-sm font-semibold text-slate-950">
-        <GitBranch className="h-4 w-4" />
-        任务尝试链
-      </div>
-      <div className="mt-4 space-y-3">
-        {attempts.map((attempt, index) => (
-          <Link
-            key={`${attempt.task_type}:${attempt.id}`}
-            to={attempt.detail_path}
-            className={cn(
-              'block rounded-2xl border px-4 py-3 transition',
-              attempt.is_current
-                ? 'border-slate-950 bg-slate-50'
-                : 'border-slate-100 bg-white hover:border-slate-300',
-            )}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-xs font-semibold text-slate-500">
-                第 {index + 1} 次
-              </span>
-              {attempt.is_current ? (
-                <span className="rounded-full bg-slate-950 px-2 py-0.5 text-[11px] font-semibold text-white">
-                  当前
-                </span>
-              ) : null}
-            </div>
-            <p className="mt-2 line-clamp-2 text-sm font-semibold text-slate-950">
-              {attempt.title}
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-slate-500">
-                {productTypeCopy[attempt.product_type]} ·{' '}
-                {isTaskDelivering(attempt, detail.id === attempt.id && detail.task_type === attempt.task_type ? detail.logs : []) ? '入库中' : taskStatusCopy[attempt.status] ?? attempt.status}
-              </span>
-              <AttemptSourceLabel attempt={attempt} attempts={attempts} />
-            </div>
-          </Link>
-        ))}
-      </div>
-    </section>
-  )
-}
-
 function FailedAdultMagnetsCard({
   detail,
 }: {
@@ -288,10 +107,10 @@ function FailedAdultMagnetsCard({
       </div>
       <div className="mt-4 space-y-3">
         {detail.failed_magnets.map((item, index) => (
-          <div key={`${item.magnet}-${index}`} className="rounded-2xl bg-white/80 p-3">
-            <p className="text-base font-semibold text-slate-950">{item.number}</p>
+          <div key={index} className="rounded-2xl bg-white/80 p-3">
+            <p className="text-base font-semibold text-slate-950">{sanitizeLogText(item.number)}</p>
             <p className="mt-1 break-all font-mono text-xs leading-5 text-slate-600">
-              {item.magnet}
+              {magnetHint(item.magnet)}
             </p>
           </div>
         ))}
@@ -329,17 +148,26 @@ function canRetryAdultBatch(detail: OpenListTaskCenterDetail) {
   )
 }
 
-function parseAdultBatchLinks(value: string) {
-  return value
-    .split(/\r?\n/)
-    .map((link) => link.trim())
-    .filter(Boolean)
+function batchLabel(link: string, index: number) {
+  const hash = link.match(/[?&]xt=urn:btih:([a-z0-9]{32,40})(?:&|$)/i)?.[1]
+  return `原链接 ${index + 1} · ${hash ? `${hash.slice(0, 6)}…${hash.slice(-4)}` : '已脱敏'}`
+}
+
+function parseAdultBatchLinks(value: string, originals: string[]) {
+  const byLabel = new Map(originals.map((link, index) => [batchLabel(link, index), link]))
+  return value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => byLabel.get(line) ?? line)
 }
 
 export function TaskCenterDetailPage() {
   const { taskType, taskId } = useParams()
+  const { user } = useAuth()
+  const type = normalizeTaskType(taskType)
+  const allowed = type !== 'adult' || user?.role === 'ADMIN'
+  return <TaskDetail key={`${user?.id}:${type}:${taskId}`} normalizedTaskType={allowed ? type : null} taskId={taskId} />
+}
+
+function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string | null; taskId?: string }) {
   const navigate = useNavigate()
-  const normalizedTaskType = normalizeTaskType(taskType)
   const [isPageVisible, setIsPageVisible] = useState(
     () => document.visibilityState === 'visible',
   )
@@ -360,7 +188,10 @@ export function TaskCenterDetailPage() {
   const latestLoadRequestIdRef = useRef(0)
   const detailRef = useRef<OpenListTaskCenterDetail | null>(null)
   const logScrollContainerRef = useRef<HTMLDivElement | null>(null)
-  const initialLogScrollTaskRef = useRef<string | null>(null)
+  const [decision, setDecision] = useState<TaskDecision | null>(null)
+  const [decisionNotice, setDecisionNotice] = useState('')
+  const decisionController = useRef<AbortController | null>(null)
+  const mounted = useRef(false)
   const loadingOlderLogsRef = useRef(false)
   const [isLoadingOlderLogs, setIsLoadingOlderLogs] = useState(false)
 
@@ -370,6 +201,7 @@ export function TaskCenterDetailPage() {
 
   const loadDetail = useCallback(
     async (silent = false) => {
+      if (decisionController.current) return
       if (!normalizedTaskType || !taskId) {
         setPageState({
           status: 'error',
@@ -407,11 +239,26 @@ export function TaskCenterDetailPage() {
         if (latestLoadRequestIdRef.current !== requestId) {
           return
         }
+        let historyError: string | null = null
+        if (!shouldPreserveLogs && detail.logs_has_older) {
+          try {
+            const history = await collectTaskLogHistory(taskId,
+              params => listOpenListTaskCenterLogs(normalizedTaskType, taskId, params, controller.signal),
+              { logs: detail.logs, has_older: true, has_newer: detail.logs_has_newer },
+            )
+            detail.logs = history.logs
+            detail.logs_has_older = false
+          } catch {
+            historyError = '早期日志未读全，请在执行日志中重试。'
+          }
+          if (controller.signal.aborted || latestLoadRequestIdRef.current !== requestId) return
+        }
         const currentLogs = detailRef.current
         const nextDetail =
           shouldPreserveLogs && isSameTask(currentLogs, detail) && currentLogs
             ? {
                 ...detail,
+                last_warning_or_error_log: detail.last_warning_or_error_log ?? currentLogs.last_warning_or_error_log,
                 logs: currentLogs.logs,
                 logs_has_older: currentLogs.logs_has_older,
                 logs_has_newer: currentLogs.logs_has_newer,
@@ -421,7 +268,7 @@ export function TaskCenterDetailPage() {
         setPageState({
           status: 'success',
           detail: nextDetail,
-          message: null,
+          message: historyError,
         })
 
         const afterId =
@@ -435,9 +282,6 @@ export function TaskCenterDetailPage() {
           : null
         if (logParams !== null) {
           const container = logScrollContainerRef.current
-          const shouldStickToBottom = container
-            ? container.scrollHeight - container.scrollTop - container.clientHeight < 80
-            : false
           const logPage = await listOpenListTaskCenterLogs(
             normalizedTaskType,
             taskId,
@@ -468,10 +312,10 @@ export function TaskCenterDetailPage() {
               message: null,
             }
           })
-          if (shouldStickToBottom) {
+          if (container && container.scrollHeight - container.scrollTop - container.clientHeight < 25 && logPage.logs.length) {
             window.requestAnimationFrame(() => {
               const currentContainer = logScrollContainerRef.current
-              if (currentContainer) {
+              if (currentContainer === container) {
                 currentContainer.scrollTop = currentContainer.scrollHeight
               }
             })
@@ -487,7 +331,7 @@ export function TaskCenterDetailPage() {
         setPageState(current => ({
           status: silent && current.detail ? 'success' : 'error',
           detail: silent ? current.detail : null,
-          message: '任务或日志读取失败，已保留上次快照，请重试。',
+          message: silent ? '任务或日志读取失败，已保留上次快照，请重试。' : '任务详情读取失败。',
         }))
       } finally {
         if (latestLoadRequestIdRef.current === requestId) {
@@ -499,9 +343,12 @@ export function TaskCenterDetailPage() {
   )
 
   useEffect(() => {
+    mounted.current = true
     void loadDetail()
 
     return () => {
+      mounted.current = false
+      decisionController.current?.abort()
       latestLoadRequestIdRef.current += 1
       activeLoadControllerRef.current?.abort()
       activeLoadControllerRef.current = null
@@ -525,35 +372,48 @@ export function TaskCenterDetailPage() {
 
   useEffect(() => {
     if (
-      pageState.status !== 'success' ||
+      decision || pageState.status !== 'success' ||
       !(pageState.detail?.is_active || pageState.detail?.logs_has_newer) ||
       !isPageVisible
     ) {
       return
     }
 
-    const timeoutId = window.setTimeout(() => {
-      void loadDetail(true)
+    const intervalId = window.setInterval(() => {
+      if (!activeLoadControllerRef.current) void loadDetail(true)
     }, DETAIL_POLL_INTERVAL_MS)
 
-    return () => window.clearTimeout(timeoutId)
-  }, [isPageVisible, loadDetail, pageState.detail, pageState.status])
+    return () => window.clearInterval(intervalId)
+  }, [decision, isPageVisible, loadDetail, pageState.status, pageState.detail?.is_active, pageState.detail?.logs_has_newer])
 
-  useEffect(() => {
-    const detail = pageState.detail
-    const container = logScrollContainerRef.current
-    if (!detail || !container) {
-      return
+  async function decide(action: TaskDecision, revision: number) {
+    const current = detailRef.current
+    if (!current?.execution || decisionController.current || current.execution.revision !== revision || !current.execution.actions.includes(action)) return
+    const controller = new AbortController()
+    decisionController.current = controller
+    activeLoadControllerRef.current?.abort()
+    latestLoadRequestIdRef.current++
+    setDecision(action)
+    setDecisionNotice('')
+    try {
+      const next = await decideOpenListTask(current.task_type, current.id, action, revision, controller.signal)
+      if (controller.signal.aborted) return
+      // Keep the contiguous cursor. The decision response can contain just the latest page.
+      const previous = detailRef.current ?? current
+      const detail = { ...next, logs: previous.logs, logs_has_older: previous.logs_has_older, logs_has_newer: true }
+      detailRef.current = detail
+      setPageState({ status: 'success', detail, message: null })
+      setDecisionNotice(action === 'RECHECK' ? '核查完成，已更新任务状态。' : '已提交，任务状态已更新。')
+    } catch (error) {
+      if (!controller.signal.aborted) setDecisionNotice(sanitizeLogText(error instanceof Error ? error.message : '操作结果待核实，请刷新任务。'))
+    } finally {
+      if (!controller.signal.aborted) {
+        decisionController.current = null
+        setDecision(null)
+        void loadDetail(true)
+      }
     }
-    const key = taskIdentity(detail)
-    if (initialLogScrollTaskRef.current === key) {
-      return
-    }
-    initialLogScrollTaskRef.current = key
-    window.requestAnimationFrame(() => {
-      container.scrollTop = container.scrollHeight
-    })
-  }, [pageState.detail])
+  }
 
   const loadOlderLogs = useCallback(async () => {
     const currentDetail = detailRef.current
@@ -656,7 +516,7 @@ export function TaskCenterDetailPage() {
       return
     }
     initializedAdultBatchTaskRef.current = taskKey
-    setAdultBatchLinks(detail.batch_download_links?.join('\n') ?? '')
+    setAdultBatchLinks(detail.batch_download_links?.map(batchLabel).join('\n') ?? '')
     setAdultBatchError(null)
   }, [pageState.detail])
 
@@ -672,7 +532,7 @@ export function TaskCenterDetailPage() {
         currentDetail.task_type,
         currentDetail.id,
       )
-      navigate(response.detail_path)
+      if (mounted.current) navigate(response.detail_path)
     } catch (error) {
       setRetryError(
         error instanceof Error && error.message.trim()
@@ -702,12 +562,10 @@ export function TaskCenterDetailPage() {
     setRetryError(null)
     setRetrySubmitAction('replace')
     try {
-      const response = await replaceOpenListManualMagnet(
-        currentDetail.task_type,
-        currentDetail.id,
-        magnet,
-      )
-      navigate(response.detail_path)
+      const response = await submitManualMagnet(risk => replaceOpenListManualMagnet(
+        currentDetail.task_type, currentDetail.id, magnet, risk.accept_unverified_risk,
+      ))
+      if (mounted.current && response) navigate(response.detail_path)
     } catch (error) {
       setRetryError(
         error instanceof Error && error.message.trim()
@@ -724,7 +582,7 @@ export function TaskCenterDetailPage() {
     if (!currentDetail || !canRetryAdultBatch(currentDetail)) {
       return
     }
-    const downloadLinks = parseAdultBatchLinks(adultBatchLinks)
+    const downloadLinks = parseAdultBatchLinks(adultBatchLinks, currentDetail.batch_download_links ?? [])
     if (downloadLinks.length === 0) {
       setAdultBatchError('请至少填写一条 magnet 或 ed2k 下载链接。')
       return
@@ -759,7 +617,7 @@ export function TaskCenterDetailPage() {
         currentDetail.id,
         downloadLinks,
       )
-      navigate(response.detail_path)
+      if (mounted.current) navigate(response.detail_path)
     } catch (error) {
       setAdultBatchError(
         error instanceof Error && error.message.trim()
@@ -812,274 +670,203 @@ export function TaskCenterDetailPage() {
   }
 
   const detail = pageState.detail
-  const logSummary = aggregateTaskLogs(detail, detail.logs, !detail.logs_has_older && !detail.logs_has_newer)
-  const currentStageLabel = logSummary.stages.find(stage => stage.key === logSummary.currentStage)?.label ?? '需要处理'
   const isPolling = detail.is_active || detail.logs_has_newer
-  const showManualMagnetRetry = canRetryManualMagnet(detail)
+  const recovering = detail.execution?.actions.some(action => action === 'RECHECK' || action === 'RESUME')
+  const showManualMagnetRetry = !recovering && canRetryManualMagnet(detail)
   const showReleaseSelection = canSelectRelease(detail)
-  const showAdultBatchRetry = canRetryAdultBatch(detail)
+  const showAdultBatchRetry = !recovering && canRetryAdultBatch(detail)
   const retrySubmitting = retrySubmitAction !== null
 
   return (
-    <PageContainer
-      title="媒体入库任务日志"
-      description="跟踪云端下载、文件整理与媒体库收录。"
+    <TaskExecutionView
+      key={taskIdentity(detail)}
+      detail={detail}
+      busy={decision}
+      decide={decide}
+      notice={<>
+        {decisionNotice && <p role="status" className="mt-3 text-sm text-slate-700">{decisionNotice}</p>}
+        {pageState.message && <p role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{sanitizeLogText(pageState.message)} <button type="button" className="min-h-11 underline" disabled={!!decision} onClick={() => void loadDetail(true)}>刷新</button></p>}
+      </>}
+      logProps={{
+        task: detail, taskType: detail.task_type, logs: detail.logs,
+        lastWarning: detail.last_warning_or_error_log, hasOlder: detail.logs_has_older,
+        hasNewer: detail.logs_has_newer, isPolling, isLoadingOlder: isLoadingOlderLogs,
+        onLoadOlder: loadOlderLogs, onLoadNewer: () => void loadDetail(true),
+        onHistoryLoaded: handleHistoryLoaded, scrollContainerRef: logScrollContainerRef, onLogsScroll: handleLogsScroll,
+      }}
     >
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="min-w-0 space-y-6">
-          <section className="rounded-[28px] bg-white p-6 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0">
-                <Link
-                  to={detail.source_type === 'LTX' ? '/tasks?source=LTX' : '/tasks'}
-                  className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 transition hover:text-slate-950"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  返回任务中心
-                </Link>
-                <h2 className="mt-4 text-2xl font-semibold text-slate-950">
-                  {detail.title}
-                </h2>
-                <p className="mt-2 text-sm text-slate-500">
-                  {detail.source_type === 'LTX' ? 'LTX 原位替换' : productTypeCopy[detail.product_type]} · {detail.task_type} · 来源：
-                  {sourceLabel(detail.source_type)}
-                </p>
-              </div>
-              <StatusPill status={detail.status} delivering={isTaskDelivering(detail, detail.logs)} />
+      {detail.source_type === 'LTX' && <p role="note" className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">LTX 原位替换任务暂不支持在任务中心重试、取消或恢复。请查看日志排查，并前往 <Link to="/automation/ltx" className="font-medium underline focus-visible:outline focus-visible:outline-2">LTX 原位替换页</Link> 管理后续轮次。</p>}
+
+      {showManualMagnetRetry ? (
+        <section className="rounded-[28px] bg-white p-6 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">
+                处理此任务
+              </p>
+              <h3 className="mt-2 text-lg font-semibold text-slate-950">
+                恢复此任务
+              </h3>
             </div>
+          </div>
 
-            <div className="mt-6 grid gap-3 md:grid-cols-3">
-              <StatBlock label="当前阶段" value={currentStageLabel} />
-              <StatBlock label="整理结果" value={detail.progress_summary} />
-              <StatBlock
-                label="更新时间"
-                value={formatTime(detail.updated_at)}
-              />
+          <div className="mt-5 rounded-2xl bg-slate-50 p-4">
+            <p className="text-xs font-semibold text-slate-500">
+              失败证据
+            </p>
+            <p className="mt-2 break-words text-sm leading-6 text-slate-700">
+              {sanitizeLogText(detail.error_message ||
+                detail.last_warning_or_error_log?.message ||
+                '暂无错误信息。')}
+            </p>
+            {detail.last_warning_or_error_log?.detail ? (
+              <p className="mt-2 break-words font-mono text-xs leading-5 text-slate-500">
+                {structuredLogDetail(detail.last_warning_or_error_log.detail)}
+              </p>
+            ) : null}
+          </div>
+
+          {retryError ? (
+            <div className="mt-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+              {sanitizeLogText(retryError)}
             </div>
-          </section>
-
-          {pageState.message ? <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{sanitizeLogText(pageState.message)}</p> : null}
-
-          {detail.source_type === 'LTX' && <p role="note" className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">LTX 原位替换任务暂不支持在任务中心重试、取消或恢复。请查看日志排查，并前往 <Link to="/automation/ltx" className="font-medium underline focus-visible:outline focus-visible:outline-2">LTX 原位替换页</Link> 管理后续轮次。</p>}
-
-          {showManualMagnetRetry ? (
-            <section className="rounded-[28px] bg-white p-6 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">
-                    处理此任务
-                  </p>
-                  <h3 className="mt-2 text-lg font-semibold text-slate-950">
-                    恢复此任务
-                  </h3>
-                </div>
-                <StatusPill status={detail.status} delivering={isTaskDelivering(detail, detail.logs)} />
-              </div>
-
-              <div className="mt-5 rounded-2xl bg-slate-50 p-4">
-                <p className="text-xs font-semibold text-slate-500">
-                  失败证据
-                </p>
-                <p className="mt-2 break-words text-sm leading-6 text-slate-700">
-                  {detail.error_message ||
-                    detail.last_warning_or_error_log?.message ||
-                    '暂无错误信息。'}
-                </p>
-                {detail.last_warning_or_error_log?.detail ? (
-                  <p className="mt-2 break-words font-mono text-xs leading-5 text-slate-500">
-                    {structuredLogDetail(detail.last_warning_or_error_log.detail)}
-                  </p>
-                ) : null}
-              </div>
-
-              {retryError ? (
-                <div className="mt-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
-                  {retryError}
-                </div>
-              ) : null}
-
-              {showReleaseSelection ? (
-                <div className="mt-5 rounded-2xl border border-slate-200 p-4">
-                  <p className="text-sm font-semibold text-slate-950">
-                    重新选择发布资源
-                  </p>
-                  <p className="mt-1 text-sm leading-6 text-slate-500">
-                    重新搜索并选择发布来源；确认后会创建同一尝试链中的新任务。
-                  </p>
-                  <Link
-                    to={`/resources/publish?retry_task_type=${detail.task_type.toLowerCase()}&retry_task_id=${encodeURIComponent(detail.id)}`}
-                    className="mt-3 inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    重新选择发布资源
-                  </Link>
-                </div>
-              ) : null}
-
-              <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
-                <div>
-                  <label
-                    htmlFor="manual-magnet-retry"
-                    className="text-sm font-semibold text-slate-950"
-                  >
-                    {showReleaseSelection ? '手动提供 magnet' : '新 magnet'}
-                  </label>
-                  <textarea
-                    id="manual-magnet-retry"
-                    value={retryMagnet}
-                    onChange={(event) => setRetryMagnet(event.target.value)}
-                    rows={4}
-                    className="mt-2 min-h-[112px] w-full resize-y rounded-2xl border border-slate-200 bg-white px-4 py-3 font-mono text-sm text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-slate-950"
-                    placeholder="magnet:?xt=urn:btih:..."
-                    disabled={retrySubmitting}
-                  />
-                </div>
-                <div className="flex flex-col gap-3 lg:pt-7">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="justify-center rounded-xl"
-                    onClick={handleReuseOriginalMagnet}
-                    disabled={retrySubmitting}
-                  >
-                    {retrySubmitAction === 'reuse' ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <RotateCcw className="h-4 w-4" />
-                    )}
-                    沿用当前 magnet
-                  </Button>
-                  <Button
-                    type="button"
-                    className="justify-center rounded-xl"
-                    onClick={handleReplaceMagnet}
-                    disabled={retrySubmitting}
-                  >
-                    {retrySubmitAction === 'replace' ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Send className="h-4 w-4" />
-                    )}
-                    {showReleaseSelection
-                      ? '手动 magnet 重试'
-                      : '使用新 magnet'}
-                  </Button>
-                </div>
-              </div>
-            </section>
           ) : null}
 
-          {showAdultBatchRetry ? (
-            <section className="rounded-[28px] bg-white p-6 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">
-                    处理此任务
-                  </p>
-                  <h3 className="mt-2 text-lg font-semibold text-slate-950">
-                    Adult 整批重新提交
-                  </h3>
-                </div>
-                <StatusPill status={detail.status} delivering={isTaskDelivering(detail, detail.logs)} />
-              </div>
-
-              <div className="mt-5 rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800">
-                本期会把下方全部链接作为一个新批次重新提交，不提供单条失败链接重试。你可以删除死种或替换来源，原任务和统计不会被修改。
-              </div>
-
-              {detail.batch_download_links === null ? (
-                <div className="mt-4 rounded-2xl bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-600">
-                  该历史任务没有保存完整原始链接，无法自动回填。请手动填写希望重新提交的完整批次；系统不会根据 hash 拼造链接。
-                </div>
-              ) : null}
-
-              {adultBatchError ? (
-                <div className="mt-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
-                  {adultBatchError}
-                </div>
-              ) : null}
-
-              <label
-                htmlFor="adult-batch-retry"
-                className="mt-5 block text-sm font-semibold text-slate-950"
+          {showReleaseSelection ? (
+            <div className="mt-5 rounded-2xl border border-slate-200 p-4">
+              <p className="text-sm font-semibold text-slate-950">
+                重新选择发布资源
+              </p>
+              <p className="mt-1 text-sm leading-6 text-slate-500">
+                重新搜索并选择发布来源；确认后会创建同一尝试链中的新任务。
+              </p>
+              <Link
+                to={`/resources/publish?retry_task_type=${detail.task_type.toLowerCase()}&retry_task_id=${encodeURIComponent(detail.id)}`}
+                className="mt-3 inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
               >
-                新批次下载链接（每行一条，最多 50 条）
+                <RotateCcw className="h-4 w-4" />
+                重新选择发布资源
+              </Link>
+            </div>
+          ) : null}
+
+          <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+            <div>
+              <label
+                htmlFor="manual-magnet-retry"
+                className="text-sm font-semibold text-slate-950"
+              >
+                {showReleaseSelection ? '手动提供 magnet' : '新 magnet'}
               </label>
               <textarea
-                id="adult-batch-retry"
-                value={adultBatchLinks}
-                onChange={(event) => setAdultBatchLinks(event.target.value)}
-                rows={10}
-                className="mt-2 min-h-[240px] w-full resize-y rounded-2xl border border-slate-200 bg-white px-4 py-3 font-mono text-sm text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-slate-950"
-                placeholder={'magnet:?xt=urn:btih:...\ned2k://|file|...'}
-                disabled={isAdultBatchSubmitting}
+                id="manual-magnet-retry"
+                value={retryMagnet}
+                onChange={(event) => setRetryMagnet(event.target.value)}
+                rows={4}
+                className="mt-2 min-h-[112px] w-full resize-y rounded-2xl border border-slate-200 bg-white px-4 py-3 font-mono text-sm text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-slate-950"
+                placeholder="magnet:?xt=urn:btih:..."
+                disabled={retrySubmitting}
               />
-              <div className="mt-4 flex justify-end">
-                <Button
-                  type="button"
-                  className="rounded-xl"
-                  onClick={handleAdultBatchRetry}
-                  disabled={isAdultBatchSubmitting}
-                >
-                  {isAdultBatchSubmitting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Send className="h-4 w-4" />
-                  )}
-                  整批重新提交
-                </Button>
-              </div>
-            </section>
-          ) : null}
-
-          <FailedAdultMagnetsCard detail={detail} />
-
-          <TaskLogPanel
-            key={taskIdentity(detail)}
-            task={detail}
-            taskType={detail.task_type}
-            logs={detail.logs}
-            lastWarning={detail.last_warning_or_error_log}
-            hasOlder={detail.logs_has_older}
-            hasNewer={detail.logs_has_newer}
-            isPolling={isPolling}
-            isLoadingOlder={isLoadingOlderLogs}
-            onLoadOlder={loadOlderLogs}
-            onLoadNewer={() => void loadDetail(true)}
-            onHistoryLoaded={handleHistoryLoaded}
-            scrollContainerRef={logScrollContainerRef}
-            onLogsScroll={handleLogsScroll}
-          />
-        </div>
-
-        <aside className="space-y-4">
-          <section className="rounded-[28px] bg-white p-5 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
-            <div className="flex items-center justify-between">
-              <div className="rounded-2xl bg-slate-100 p-3 text-slate-950">
-                <CloudUpload className="h-5 w-5" />
-              </div>
-              <StatusPill status={detail.status} delivering={isTaskDelivering(detail, detail.logs)} />
             </div>
-            <h3 className="mt-5 text-lg font-semibold text-slate-950">
-              媒体入库
-            </h3>
-            <p className="mt-2 text-sm leading-6 text-slate-500">
-              跟踪云端下载、文件整理与媒体库收录。
-            </p>
-          </section>
+            <div className="flex flex-col gap-3 lg:pt-7">
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-center rounded-xl"
+                onClick={handleReuseOriginalMagnet}
+                disabled={retrySubmitting}
+              >
+                {retrySubmitAction === 'reuse' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RotateCcw className="h-4 w-4" />
+                )}
+                沿用当前 magnet
+              </Button>
+              <Button
+                type="button"
+                className="justify-center rounded-xl"
+                onClick={handleReplaceMagnet}
+                disabled={retrySubmitting}
+              >
+                {retrySubmitAction === 'replace' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
+                {showReleaseSelection
+                  ? '手动 magnet 重试'
+                  : '使用新 magnet'}
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : null}
 
-          <AttemptChain detail={detail} />
-
-          {detail.error_message ? (
-            <section className="rounded-[28px] bg-rose-50 p-5 text-rose-700">
-              <p className="text-sm font-semibold">错误信息</p>
-              <p className="mt-2 break-words text-sm leading-6">
-                {detail.error_message}
+      {showAdultBatchRetry ? (
+        <section className="rounded-[28px] bg-white p-6 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-400">
+                处理此任务
               </p>
-            </section>
+              <h3 className="mt-2 text-lg font-semibold text-slate-950">
+                Adult 整批重新提交
+              </h3>
+            </div>
+          </div>
+
+          <div className="mt-5 rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800">
+            下方所有行将作为新批次提交。保留脱敏标识可沿用原链接，也可删除整行或替换为新链接。原任务和统计不变。
+          </div>
+
+          {detail.batch_download_links === null ? (
+            <div className="mt-4 rounded-2xl bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-600">
+              该历史任务没有保存完整原始链接，无法自动回填。请手动填写希望重新提交的完整批次；系统不会根据 hash 拼造链接。
+            </div>
           ) : null}
-        </aside>
-      </div>
-    </PageContainer>
+
+          {adultBatchError ? (
+            <div className="mt-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+              {sanitizeLogText(adultBatchError)}
+            </div>
+          ) : null}
+
+          <label
+            htmlFor="adult-batch-retry"
+            className="mt-5 block text-sm font-semibold text-slate-950"
+          >
+            新批次下载链接（每行一条，最多 50 条）
+          </label>
+          <textarea
+            id="adult-batch-retry"
+            value={adultBatchLinks}
+            onChange={(event) => setAdultBatchLinks(event.target.value)}
+            rows={10}
+            className="mt-2 min-h-[240px] w-full resize-y rounded-2xl border border-slate-200 bg-white px-4 py-3 font-mono text-sm text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-slate-950"
+            placeholder={'magnet:?xt=urn:btih:...\ned2k://|file|...'}
+            disabled={isAdultBatchSubmitting}
+          />
+          <div className="mt-4 flex justify-end">
+            <Button
+              type="button"
+              className="rounded-xl"
+              onClick={handleAdultBatchRetry}
+              disabled={isAdultBatchSubmitting}
+            >
+              {isAdultBatchSubmitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+              整批重新提交
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
+      <FailedAdultMagnetsCard detail={detail} />
+
+    </TaskExecutionView>
   )
 }

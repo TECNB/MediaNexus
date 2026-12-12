@@ -120,7 +120,44 @@ export type OpenListTaskCenterAttemptChain = {
   attempts: OpenListTaskCenterAttempt[]
 }
 
+export type TaskDecision = 'CONFIRM_IDENTITY' | 'CONFIRM_REPLACE' | 'CONFIRM_MISSING' | 'REJECT' | 'RECHECK' | 'RESUME'
+export type TaskFileStatus = 'PENDING' | 'UNKNOWN' | 'FAILED' | 'VERIFIED'
+
+export type TaskExecutionFile = {
+  ordinal: number | null
+  source_path: string | null
+  target_name: string | null
+  bytes: number | null
+  episode: number | null
+  kind: 'VIDEO' | 'SUBTITLE' | 'DISCARD' | 'UNKNOWN'
+  reason: string | null
+  mount: TaskFileStatus | null
+  strm: TaskFileStatus | null
+  emby: TaskFileStatus | null
+}
+
+export type TaskExecution = {
+  poster_url: string | null
+  season: number | null
+  magnet_hint: string | null
+  target_directory: string | null
+  phase: 'IDENTITY_CONFIRM' | 'REPLACE_CONFIRM' | 'MISSING_CONFIRM' | 'REVIEW' | 'STOPPED' | 'ORGANIZING' | 'MOUNT' | 'STRM' | 'EMBY' | 'COMPLETE' | 'REJECTED' | null
+  message: string | null
+  actions: TaskDecision[]
+  revision: number | null
+  missing_episodes: number[]
+  checks: Array<{
+    key: 'identity' | 'episodes' | 'keep' | 'extra'
+    label: string
+    result: 'PASS' | 'WARN' | 'CONFLICT'
+    reason: string
+  }>
+  files: TaskExecutionFile[]
+  milestones: Record<string, number>
+}
+
 export type OpenListTaskCenterDetail = {
+  execution?: TaskExecution | null
   task_type: OpenListTaskCenterTaskType
   id: string
   product_type: OpenListTaskCenterProductType

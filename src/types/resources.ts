@@ -97,6 +97,7 @@ export type MediaLibraryPresenceParams = {
 }
 
 export type MediaLibraryPresenceData = {
+  manual_replacement_enabled?: boolean
   check_available: boolean
   exists: boolean
   tmdb_id: number | null

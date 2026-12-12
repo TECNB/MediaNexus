@@ -1,4 +1,5 @@
 export type CreateMovieMagnetIngestPayload = {
+  accept_unverified_risk?: boolean
   magnet: string
   title: string
   original_title: string
@@ -7,6 +8,7 @@ export type CreateMovieMagnetIngestPayload = {
 }
 
 export type CreateSeriesMagnetIngestPayload = {
+  accept_unverified_risk?: boolean
   magnet: string
   title: string
   original_title: string
@@ -35,6 +37,7 @@ export type MagnetIngestNodeStatus = {
 }
 
 export type CreateAnimeMagnetIngestTaskPayload = {
+  accept_unverified_risk?: boolean
   magnet: string
   tmdb_id: number
   title: string
