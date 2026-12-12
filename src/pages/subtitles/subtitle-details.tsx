@@ -1,4 +1,4 @@
-import { Captions, LockKeyhole, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Captions, LockKeyhole, Search, Upload, RefreshCw, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
@@ -133,10 +133,19 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
               <Button
                 size="sm"
                 disabled={loading}
+                onClick={() => setAction({ kind: '定向补充', video: current })}
+              >
+                <Search className="size-4" />
+                定向补充
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loading}
                 onClick={() => setAction({ kind: series ? '整季补充字幕' : '补充字幕', video: current })}
               >
-                <Plus className="size-4" />
-                {series ? '整季补充字幕' : '补充字幕'}
+                <Upload className="size-4" />
+                本地上传
               </Button>
             </div>
           )}

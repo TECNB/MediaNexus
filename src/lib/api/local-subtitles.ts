@@ -28,6 +28,18 @@ export async function verify(work: Work, id: string, signal: AbortSignal) {
     await javaApiClient.post(workPath(work) + '/' + id + '/check', null, { signal, timeout }),
   )
 }
+export type SubhdSource = { id: string; title: string; summary: string }
+
+export async function searchSubhd(work: Work, video: string, signal: AbortSignal) {
+  const url = `${workPath(work)}/${video}/subhd/search`
+  return unwrap<SubhdSource[]>(await javaApiClient.post(url, null, { signal, timeout: 60_000 }))
+}
+
+export async function previewSubhd(work: Work, video: string, id: string, signal: AbortSignal) {
+  const url = `${workPath(work)}/${video}/subhd/${encodeURIComponent(id)}/preview`
+  return unwrap<Preview>(await javaApiClient.post(url, null, { signal, timeout: 60_000 }))
+}
+
 export async function preview(
   work: Work,
   id: string,

@@ -200,6 +200,13 @@ test('legacy API sends replacement only per file', async () => {
   assert.deepEqual(plain(request[1]), { files: [{ id: 'new' }, { id: 'old', overwrite: true }] })
 })
 
+test('SubHD suggests one available Chinese subtitle per video and prefers simplified Chinese', () => {
+  const { suggestedSubhd } = load('src/pages/subtitles/local-selection.ts')
+  const files = ['a.zh-TW.srt', 'a.zh-CN.ass', 'a.zh-CN.srt', 'b.zh-CN.srt', 'c.en.ass', 'd.und.srt', 'e.zh-TW.srt']
+    .map((target, index) => ({ target, index, video: target[0], reason: index === 3 ? '已存在' : '' }))
+  assert.deepEqual(plain(suggestedSubhd({ files })), [1, 6])
+})
+
 test('local selection rejects conflicts, cross-format duplicates and multi-file replacements', () => {
   const { validSelection } = load('src/pages/subtitles/local-selection.ts')
   const plan = { files: [

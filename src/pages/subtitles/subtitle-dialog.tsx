@@ -1,16 +1,16 @@
-import { X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { LoaderCircle, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { SelectControl } from '@/components/ui/form-control'
 import * as api from '@/lib/api/local-subtitles'
 import { getJavaErrorMessage } from '@/lib/java-api'
 import type { Preview, Sidecar, Video, Work } from '@/types/local-subtitles'
-import { validSelection, keyOf } from './local-selection'
+import { validSelection, keyOf, suggestedSubhd } from './local-selection'
 import { episodeCode, label, languages, size } from './presentation'
 
 export type Action =
   | { kind: '详情' | '替换' | '删除'; video: Video; file: Sidecar }
-  | { kind: '补充字幕' | '整季补充字幕'; video: Video; file?: undefined }
+  | { kind: '补充字幕' | '整季补充字幕' | '定向补充'; video: Video; file?: undefined }
 
 type Props = {
   work: Work
@@ -32,7 +32,11 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
   const { video, file, kind } = action
   const uploading = kind !== '详情' && kind !== '删除'
   const replacement = kind === '替换'
-  const season = kind === '整季补充字幕'
+  const targeted = kind === '定向补充'
+  const season = kind === '整季补充字幕' || (targeted && work.library !== 'movies')
+  const [sources, setSources] = useState<api.SubhdSource[]>([])
+  const [source, setSource] = useState<api.SubhdSource>()
+  const [progress, setProgress] = useState('')
   const scope =
     work.library === 'movies'
       ? video.name
@@ -54,6 +58,57 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
         void api.discard(plan.id).catch(() => undefined)
       }
   }, [plan])
+
+  const fetchSource = useCallback(
+    async (chosen?: api.SubhdSource) => {
+      request.current?.abort()
+      const controller = new AbortController()
+      request.current = controller
+      const { signal } = controller
+      setPlan(undefined)
+      setPicked([])
+      setError('')
+      setSource(chosen)
+      try {
+        let next = chosen
+        if (!next) {
+          setSources([])
+          setProgress('正在用服务器浏览器搜索 SubHD…')
+          const matches = await api.searchSubhd(work, video.id, signal)
+          if (signal.aborted) return
+          setSources(matches)
+          next = matches[0]
+          if (!next) {
+            setError('SubHD 暂未找到匹配的中文字幕。可以重新搜索或使用本地上传。')
+            return
+          }
+          setSource(next)
+        }
+        setProgress('正在下载并匹配字幕…')
+        const preview = await api.previewSubhd(work, video.id, next.id, signal)
+        if (signal.aborted) {
+          void api.discard(preview.id).catch(() => undefined)
+          return
+        }
+        setPicked(suggestedSubhd(preview))
+        setPlan(preview)
+      } catch (err) {
+        if (!signal.aborted) setError(getJavaErrorMessage(err) || '无法取得 SubHD 字幕，请稍后重试')
+      } finally {
+        if (!signal.aborted) setProgress('')
+      }
+    },
+    [work, video.id],
+  )
+
+  useEffect(() => {
+    if (!targeted) return
+    const timer = window.setTimeout(() => void fetchSource(), 0)
+    return () => {
+      window.clearTimeout(timer)
+      request.current?.abort()
+    }
+  }, [targeted, fetchSource])
 
   async function prepare() {
     const files = Array.from(fileInput.current?.files ?? [])
@@ -177,7 +232,35 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
           <p className="break-all text-xs text-slate-500">
             {[work.title, work.source, scope].filter(Boolean).join(' · ')}
           </p>
-          {!plan ? (
+          {targeted && source && (
+            <div className="space-y-2">
+              <label className="block font-medium">
+                SubHD 来源 · {sources.length} 份
+                <SelectControl
+                  native
+                  className="mt-1.5 w-full max-w-full truncate"
+                  disabled={busy || !!progress}
+                  value={source.id}
+                  onChange={(e) => void fetchSource(sources.find((s) => s.id === e.target.value))}
+                >
+                  {sources.map((s, i) => (
+                    <option key={s.id} value={s.id}>
+                      {i + 1}. {s.title}
+                    </option>
+                  ))}
+                </SelectControl>
+              </label>
+              <p className="break-all text-xs leading-5 text-slate-600">{source.title}</p>
+              <p className="text-xs font-medium text-blue-700">{source.summary}</p>
+            </div>
+          )}
+          {progress && (
+            <p role="status" className="flex items-center gap-2 py-3 text-slate-600">
+              <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />
+              {progress}
+            </p>
+          )}
+          {!plan && !targeted && (
             <>
               <label className="block font-medium">
                 选择字幕文件或压缩包
@@ -214,14 +297,20 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
                 </label>
               )}
             </>
-          ) : (
+          )}
+          {plan && (
             <>
               <div className="flex items-center justify-between">
                 <strong>
                   已选 {picked.length} / {plan.files.length} 份
                 </strong>
-                <Button variant="ghost" size="sm" disabled={busy} onClick={() => setPlan(undefined)}>
-                  重新选择
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => (targeted ? void fetchSource() : setPlan(undefined))}
+                >
+                  {targeted ? '重新搜索' : '重新选择'}
                 </Button>
               </div>
               <div className="max-h-64 divide-y overflow-auto rounded-xl border border-slate-200">
@@ -274,6 +363,15 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
             <Button disabled={busy || !validSelection(plan, picked, replacement)} onClick={save}>
               {busy ? '写入中…' : replacement ? '确认替换' : '确认补充'}
             </Button>
+          ) : targeted ? (
+            !progress && (
+              <>
+                <Button variant={source ? 'outline' : 'default'} onClick={() => void fetchSource()}>
+                  重新搜索
+                </Button>
+                {source && <Button onClick={() => void fetchSource(source)}>重试下载</Button>}
+              </>
+            )
           ) : (
             <Button disabled={busy} onClick={prepare}>
               {busy ? '解析中…' : '预览匹配'}
