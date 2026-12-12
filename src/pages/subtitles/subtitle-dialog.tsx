@@ -1,3 +1,4 @@
+import axios from 'axios'
 import { LoaderCircle, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -37,6 +38,7 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
   const [sources, setSources] = useState<api.SubhdSource[]>([])
   const [source, setSource] = useState<api.SubhdSource>()
   const [progress, setProgress] = useState('')
+  const [skippedFormats, setSkippedFormats] = useState<string[]>([])
   const scope =
     work.library === 'movies'
       ? video.name
@@ -69,29 +71,48 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
       setPicked([])
       setError('')
       setSource(chosen)
+      setSkippedFormats([])
       try {
-        let next = chosen
-        if (!next) {
+        let candidates: api.SubhdSource[]
+        if (chosen) {
+          candidates = [chosen]
+        } else {
           setSources([])
           setProgress('正在用服务器浏览器搜索 SubHD…')
           const matches = await api.searchSubhd(work, video.id, signal)
           if (signal.aborted) return
           setSources(matches)
-          next = matches[0]
-          if (!next) {
+          candidates = matches.slice(0, 5)
+          if (!candidates.length) {
             setError('SubHD 暂未找到匹配的中文字幕。可以重新搜索或使用本地上传。')
             return
           }
+        }
+        for (const [index, next] of candidates.entries()) {
           setSource(next)
+          setProgress('正在下载并匹配字幕…')
+          try {
+            const preview = await api.previewSubhd(work, video.id, next.id, signal)
+            if (signal.aborted) {
+              void api.discard(preview.id).catch(() => undefined)
+              return
+            }
+            setPicked(suggestedSubhd(preview))
+            setPlan(preview)
+            return
+          } catch (err) {
+            if (signal.aborted) return
+            if (
+              !axios.isAxiosError(err) ||
+              err.response?.status !== 415 ||
+              index + 1 === candidates.length
+            ) {
+              throw err
+            }
+            const reason = getJavaErrorMessage(err) || '格式不支持'
+            setSkippedFormats((previous) => [...previous, reason])
+          }
         }
-        setProgress('正在下载并匹配字幕…')
-        const preview = await api.previewSubhd(work, video.id, next.id, signal)
-        if (signal.aborted) {
-          void api.discard(preview.id).catch(() => undefined)
-          return
-        }
-        setPicked(suggestedSubhd(preview))
-        setPlan(preview)
       } catch (err) {
         if (!signal.aborted) setError(getJavaErrorMessage(err) || '无法取得 SubHD 字幕，请稍后重试')
       } finally {
@@ -253,6 +274,11 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
               <p className="break-all text-xs leading-5 text-slate-600">{source.title}</p>
               <p className="text-xs font-medium text-blue-700">{source.summary}</p>
             </div>
+          )}
+          {!!skippedFormats.length && (
+            <p className="text-xs text-amber-800">
+              已跳过 {skippedFormats.length} 个来源，{[...new Set(skippedFormats)].join('、')}。
+            </p>
           )}
           {progress && (
             <p role="status" className="flex items-center gap-2 py-3 text-slate-600">
