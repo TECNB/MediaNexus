@@ -175,7 +175,7 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
       {uploading && (
         <div className="mt-3 space-y-3">
           <p className="break-all text-xs text-slate-500">
-            {work.title} · {scope}
+            {[work.title, work.source, scope].filter(Boolean).join(' · ')}
           </p>
           {!plan ? (
             <>

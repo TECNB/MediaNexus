@@ -6,6 +6,7 @@ export type Work = {
   original: string
   year: string
   poster: string
+  source: string
 }
 export type LibraryPage = { items: Work[]; total: number; canEdit: boolean }
 export type SubtitleEvent = { time: string; text: string }

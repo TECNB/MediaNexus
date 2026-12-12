@@ -181,6 +181,11 @@ export function SubtitleManagePage() {
                   <span className="mt-1 block text-xs text-slate-500">
                     {[item.year, categories[item.library]].filter(Boolean).join(' · ')}
                   </span>
+                  {item.source && (
+                    <span className="mt-1 block truncate text-[11px] text-slate-500" title={item.source}>
+                      {item.source}
+                    </span>
+                  )}
                 </span>
               </button>
             ))}

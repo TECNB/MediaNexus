@@ -94,7 +94,12 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
             <p className="mt-1 truncate text-sm text-slate-500">{work.original}</p>
           )}
           <p className="my-2.5 text-xs text-slate-500">
-            {[work.year, categories[work.library], series && current && '本季 ' + group.length + ' 集']
+            {[
+              work.year,
+              categories[work.library],
+              work.source,
+              series && current && '本季 ' + group.length + ' 集',
+            ]
               .filter(Boolean)
               .join('　/　')}
           </p>
@@ -119,7 +124,9 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
               >
                 {choices.map((v) => (
                   <option key={v.id} value={groupId(v)}>
-                    {series ? '第 ' + v.season + ' 季' : v.name}
+                    {series
+                      ? '第 ' + v.season + ' 季'
+                      : v.name.replace(/\.strm$/i, '').replace(/^.*?\(\d{4}\)\s+(?=.+)/, '')}
                   </option>
                 ))}
               </SelectControl>
