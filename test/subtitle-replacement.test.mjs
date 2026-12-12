@@ -191,15 +191,27 @@ test('shared page guard rejects unauthorized or retargeted replacement, duplicat
   assert.equal(canCommitSubtitleFiles({ ...preview, expires_at: 'invalid' }, [{ id: 'new' }]), false)
 })
 
-test('API sends replacement only per file and page uses shared guard', async () => {
+test('legacy API sends replacement only per file', async () => {
   let request
   const { commitSubtitlePreparation } = load('src/lib/api/subtitles.ts', {
     '@/lib/java-api': { javaApiClient: { post: async (...args) => { request = args; return { data: { code: 200, data: { id: 'upload' } } } } } },
   })
   await commitSubtitlePreparation('preview-1', [{ id: 'new' }, { id: 'old', overwrite: true }])
   assert.deepEqual(plain(request[1]), { files: [{ id: 'new' }, { id: 'old', overwrite: true }] })
-  const page = readFileSync(new URL('src/pages/subtitles/index.tsx', root), 'utf8')
-  assert.match(page, /if \(!canCommitSubtitleFiles\(preparation, files\)\) return/)
+})
+
+test('local selection rejects conflicts, cross-format duplicates and multi-file replacements', () => {
+  const { validSelection } = load('src/pages/subtitles/local-selection.ts')
+  const plan = { files: [
+    { index: 0, target: 'one.zh-CN.ass', video: 'one', reason: '' },
+    { index: 1, target: 'one.zh-CN.srt', video: 'one', reason: '' },
+    { index: 2, target: 'one.en.srt', video: 'one', reason: '' },
+    { index: 3, target: 'two.zh-CN.srt', video: 'two', reason: '已存在' },
+  ] }
+  assert.equal(validSelection(plan, [0, 2], false), true)
+  assert.equal(validSelection(plan, [0], true), true)
+  for (const ids of [[], [1, 1], [0, 1], [3], [9]]) assert.equal(validSelection(plan, ids, false), false)
+  assert.equal(validSelection(plan, [0, 2], true), false)
 })
 
 test('public commit guard requires an explicit preview candidate for cross-format replacement', () => {
