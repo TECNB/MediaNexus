@@ -35,8 +35,10 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
   const replacement = kind === '替换'
   const targeted = kind === '定向补充'
   const season = kind === '整季补充字幕' || (targeted && work.library !== 'movies')
-  const [sources, setSources] = useState<api.SubhdSource[]>([])
-  const [source, setSource] = useState<api.SubhdSource>()
+  const [provider, setProvider] = useState<api.Provider>('assrt')
+  const [sources, setSources] = useState<api.SubtitleSource[]>([])
+  const [source, setSource] = useState<api.SubtitleSource>()
+  const [fallbackReason, setFallbackReason] = useState('')
   const [progress, setProgress] = useState('')
   const [skippedFormats, setSkippedFormats] = useState<string[]>([])
   const scope =
@@ -62,7 +64,7 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
   }, [plan])
 
   const fetchSource = useCallback(
-    async (chosen?: api.SubhdSource) => {
+    async (selected?: api.Provider, chosen?: api.SubtitleSource) => {
       request.current?.abort()
       const controller = new AbortController()
       request.current = controller
@@ -70,51 +72,83 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
       setPlan(undefined)
       setPicked([])
       setError('')
-      setSource(chosen)
-      setSkippedFormats([])
+      setFallbackReason('')
+      const providers: api.Provider[] = selected ? [selected] : ['assrt', 'subhd']
       try {
-        let candidates: api.SubhdSource[]
-        if (chosen) {
-          candidates = [chosen]
-        } else {
-          setSources([])
-          setProgress('正在用服务器浏览器搜索 SubHD…')
-          const matches = await api.searchSubhd(work, video.id, signal)
-          if (signal.aborted) return
-          setSources(matches)
-          candidates = matches.slice(0, 5)
-          if (!candidates.length) {
-            setError('SubHD 暂未找到匹配的中文字幕。可以重新搜索或使用本地上传。')
-            return
-          }
-        }
-        for (const [index, next] of candidates.entries()) {
-          setSource(next)
-          setProgress('正在下载并匹配字幕…')
+        for (const site of providers) {
+          const label = site === 'assrt' ? '伪射手' : 'SubHD'
+          const canFallback = !selected && site === 'assrt'
+          setProvider(site)
+          setSource(chosen)
+          setSkippedFormats([])
           try {
-            const preview = await api.previewSubhd(work, video.id, next.id, signal)
-            if (signal.aborted) {
-              void api.discard(preview.id).catch(() => undefined)
-              return
+            let candidates: api.SubtitleSource[]
+            if (chosen) candidates = [chosen]
+            else {
+              setSources([])
+              setProgress(`正在搜索${label}字幕…`)
+              const matches = await api.searchSources(work, video.id, site, signal)
+              if (signal.aborted) return
+              setSources(matches)
+              candidates = matches.slice(0, site === 'assrt' ? 2 : 5)
+              if (!candidates.length) {
+                if (canFallback) {
+                  setFallbackReason('伪射手暂无匹配的中文字幕')
+                  continue
+                }
+                setError(`${label} 暂无匹配的中文字幕。可切换来源或使用本地上传。`)
+                return
+              }
             }
-            setPicked(suggestedSubhd(preview))
-            setPlan(preview)
-            return
+            for (const [index, next] of candidates.entries()) {
+              setSource(next)
+              setProgress(`正在获取并匹配${label}字幕…`)
+              try {
+                const preview = await api.previewSource(
+                  work,
+                  video.id,
+                  site,
+                  next.id,
+                  !chosen,
+                  signal,
+                )
+                if (signal.aborted) {
+                  void api.discard(preview.id).catch(() => undefined)
+                  return
+                }
+                if (canFallback && !preview.files.some((row) => row.video)) {
+                  void api.discard(preview.id).catch(() => undefined)
+                  setFallbackReason('伪射手首选包未匹配到本季视频')
+                  break
+                }
+                setPicked(suggestedSubhd(preview))
+                setPlan(preview)
+                return
+              } catch (err) {
+                if (signal.aborted) return
+                if (
+                  !axios.isAxiosError(err) ||
+                  err.response?.status !== 415 ||
+                  index + 1 === candidates.length
+                )
+                  throw err
+                const reason = getJavaErrorMessage(err) || '格式不支持'
+                setSkippedFormats((previous) => [...previous, reason])
+              }
+            }
           } catch (err) {
             if (signal.aborted) return
             if (
+              !canFallback ||
               !axios.isAxiosError(err) ||
-              err.response?.status !== 415 ||
-              index + 1 === candidates.length
-            ) {
+              ![415, 429, 502].includes(err.response?.status ?? 0)
+            )
               throw err
-            }
-            const reason = getJavaErrorMessage(err) || '格式不支持'
-            setSkippedFormats((previous) => [...previous, reason])
+            setFallbackReason(getJavaErrorMessage(err) || '伪射手暂不可用')
           }
         }
       } catch (err) {
-        if (!signal.aborted) setError(getJavaErrorMessage(err) || '无法取得 SubHD 字幕，请稍后重试')
+        if (!signal.aborted) setError(getJavaErrorMessage(err) || '无法取得字幕，请稍后重试')
       } finally {
         if (!signal.aborted) setProgress('')
       }
@@ -253,16 +287,58 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
           <p className="break-all text-xs text-slate-500">
             {[work.title, work.source, scope].filter(Boolean).join(' · ')}
           </p>
+          {targeted && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2" role="group" aria-label="字幕来源">
+                {(['assrt', 'subhd'] as const).map((site) => (
+                  <Button
+                    key={site}
+                    className="h-11 sm:h-9 disabled:opacity-100"
+                    variant={provider === site ? 'default' : 'outline'}
+                    aria-pressed={provider === site}
+                    disabled={busy || provider === site}
+                    onClick={() => void fetchSource(site)}
+                  >
+                    {site === 'assrt' ? '伪射手' : 'SubHD'}
+                  </Button>
+                ))}
+              </div>
+              {provider === 'assrt' && (
+                <p className="text-xs text-slate-500">
+                  字幕服务由{' '}
+                  <a
+                    href="https://assrt.net/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline"
+                  >
+                    ASSRT 射手网（伪）
+                  </a>{' '}
+                  提供
+                </p>
+              )}
+              {fallbackReason && (
+                <p role="status" className="text-xs text-amber-800">
+                  {fallbackReason}，已切换到 SubHD。
+                </p>
+              )}
+            </div>
+          )}
           {targeted && source && (
             <div className="space-y-2">
               <label className="block font-medium">
-                SubHD 来源 · {sources.length} 份
+                {provider === 'assrt' ? '伪射手' : 'SubHD'} 候选 · {sources.length} 份
                 <SelectControl
                   native
                   className="mt-1.5 w-full max-w-full truncate"
                   disabled={busy || !!progress}
                   value={source.id}
-                  onChange={(e) => void fetchSource(sources.find((s) => s.id === e.target.value))}
+                  onChange={(e) =>
+                    void fetchSource(
+                      provider,
+                      sources.find((s) => s.id === e.target.value),
+                    )
+                  }
                 >
                   {sources.map((s, i) => (
                     <option key={s.id} value={s.id}>
@@ -334,7 +410,7 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
                   variant="ghost"
                   size="sm"
                   disabled={busy}
-                  onClick={() => (targeted ? void fetchSource() : setPlan(undefined))}
+                  onClick={() => (targeted ? void fetchSource(provider) : setPlan(undefined))}
                 >
                   {targeted ? '重新搜索' : '重新选择'}
                 </Button>
@@ -392,10 +468,15 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
           ) : targeted ? (
             !progress && (
               <>
-                <Button variant={source ? 'outline' : 'default'} onClick={() => void fetchSource()}>
+                <Button
+                  variant={source ? 'outline' : 'default'}
+                  onClick={() => void fetchSource(provider)}
+                >
                   重新搜索
                 </Button>
-                {source && <Button onClick={() => void fetchSource(source)}>重试下载</Button>}
+                {source && (
+                  <Button onClick={() => void fetchSource(provider, source)}>重试下载</Button>
+                )}
               </>
             )
           ) : (

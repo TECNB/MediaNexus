@@ -28,16 +28,35 @@ export async function verify(work: Work, id: string, signal: AbortSignal) {
     await javaApiClient.post(workPath(work) + '/' + id + '/check', null, { signal, timeout }),
   )
 }
-export type SubhdSource = { id: string; title: string; summary: string }
+export type Provider = 'assrt' | 'subhd'
+export type SubtitleSource = { id: string; title: string; summary: string }
 
-export async function searchSubhd(work: Work, video: string, signal: AbortSignal) {
-  const url = `${workPath(work)}/${video}/subhd/search`
-  return unwrap<SubhdSource[]>(await javaApiClient.post(url, null, { signal, timeout: 60_000 }))
+export async function searchSources(
+  work: Work,
+  video: string,
+  provider: Provider,
+  signal: AbortSignal,
+) {
+  const url = `${workPath(work)}/${video}/${provider}/search`
+  return unwrap<SubtitleSource[]>(await javaApiClient.post(url, null, { signal, timeout: 60_000 }))
 }
 
-export async function previewSubhd(work: Work, video: string, id: string, signal: AbortSignal) {
-  const url = `${workPath(work)}/${video}/subhd/${encodeURIComponent(id)}/preview`
-  return unwrap<Preview>(await javaApiClient.post(url, null, { signal, timeout: 60_000 }))
+export async function previewSource(
+  work: Work,
+  video: string,
+  provider: Provider,
+  id: string,
+  automatic: boolean,
+  signal: AbortSignal,
+) {
+  const url = `${workPath(work)}/${video}/${provider}/${encodeURIComponent(id)}/preview`
+  return unwrap<Preview>(
+    await javaApiClient.post(url, null, {
+      signal,
+      timeout: 60_000,
+      params: { automatic },
+    }),
+  )
 }
 
 export async function preview(
