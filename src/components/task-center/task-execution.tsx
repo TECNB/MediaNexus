@@ -23,7 +23,7 @@ const sources: Record<string, string> = {
 const phaseLabels = {
   IDENTITY_CONFIRM: '整理 · 媒体身份待确认', REPLACE_CONFIRM: '整理 · 替换待确认', MISSING_CONFIRM: '整理 · 缺集待确认',
   REVIEW: '整理 · 结果待核查', STOPPED: '整理 · 已停止', ORGANIZING: '整理文件', MOUNT: '入库 · CD2 挂载',
-  STRM: '入库 · STRM 指针', EMBY: '入库 · Emby 收录', COMPLETE: '交付完成', REJECTED: '已拒绝',
+  STRM: '入库 · STRM 指针', EMBY: '入库 · Emby 收录', COMPLETE: '交付完成', REJECTED: '已停止整理',
 }
 const primary = 'inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white disabled:opacity-50'
 const outline = 'inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 hover:border-slate-500'
@@ -178,9 +178,10 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
   const phase = execution?.phase
   const waiting = phase?.endsWith('_CONFIRM')
   const deliveryFailed = detail.stage === 'delivery_failed'
-  const failed = deliveryFailed || isFailure(detail.status) || phase === 'STOPPED' || phase === 'REJECTED'
-  const tone: Tone = failed ? 'bad' : waiting || phase === 'REVIEW' ? 'warn' : detail.status === 'SUCCEEDED' ? 'ok' : 'active'
-  const status = deliveryFailed ? '交付失败' : waiting ? '待确认' : phase === 'REVIEW' ? '待核查' : isTaskDelivering(detail, detail.logs) || (detail.is_active && ['STRM', 'MOUNT', 'EMBY'].includes(phase ?? '')) ? '入库中' : statuses[detail.status]
+  const rejected = phase === 'REJECTED'
+  const failed = !rejected && (deliveryFailed || isFailure(detail.status) || phase === 'STOPPED')
+  const tone: Tone = rejected ? 'neutral' : failed ? 'bad' : waiting || phase === 'REVIEW' ? 'warn' : detail.status === 'SUCCEEDED' ? 'ok' : 'active'
+  const status = rejected ? '已拒绝' : deliveryFailed ? '交付失败' : waiting ? '待确认' : phase === 'REVIEW' ? '待核查' : isTaskDelivering(detail, detail.logs) || (detail.is_active && ['STRM', 'MOUNT', 'EMBY'].includes(phase ?? '')) ? '入库中' : statuses[detail.status]
   const videos = execution?.files.filter(file => file.kind === 'VIDEO') ?? []
   const strm = videos.filter(file => file.strm === 'VERIFIED').length
   const emby = videos.filter(file => file.emby === 'VERIFIED').length
