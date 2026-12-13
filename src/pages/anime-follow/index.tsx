@@ -249,7 +249,9 @@ export function AnimeFollowPage() {
               <div className="min-w-0 flex-1 break-words">
                 <h3 className="text-sm font-semibold">{subscription.title} · S{subscription.season} · {episodeLabel(event.episode)}</h3>
                 <p className="my-1 text-xs text-slate-600">{taskLabel(event)} · {formatFollowTime(event.task_created_at ?? event.first_received_at)}</p>
-                <p className="text-xs text-rose-700">{issueReason(subscription, event) ?? (event.error_message ? taskProblem(event) : null)}</p>
+                {subscription.inventory?.episodes?.includes(event.episode)
+                  ? <p className="text-xs text-emerald-700">当前已收录{event.error_message && ' · 历史原因 ' + taskProblem(event)}</p>
+                  : <p className="text-xs text-rose-700">{issueReason(subscription, event) ?? (event.error_message ? taskProblem(event) : null)}</p>}
                 <div className="mt-2 flex flex-wrap gap-2"><FollowTaskLink event={event} />
                   <Button type="button" variant="ghost" onClick={() => setModal({ tab: 'history', rule: subscription.rule_id })}>追更记录</Button>
                 </div>

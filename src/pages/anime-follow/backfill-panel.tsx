@@ -1,3 +1,4 @@
+import { StockPanel, useSeasonStock } from '@/components/resources/season-stock'
 import { requestUuid } from './operation-id'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -43,7 +44,10 @@ export function BackfillPanel({ subscription, onRefresh, onRss, initialBatch }: 
     active.current = true
     return () => { active.current = false }
   }, [])
-  const [includeExceptions, setIncludeExceptions] = useState(true)
+  const query = useSeasonStock(subscription.tmdb_id ? { tmdb: subscription.tmdb_id, title: subscription.title, original: null,
+    season: subscription.season, category: 'ANIME' } : undefined)
+  const [includeExceptions, setIncludeExceptions] = useState(false)
+  const [chosen, setChosen] = useState<number[]>([])
   const [cloud, setCloud] = useState<Record<string, string>>({})
   const uncertain = subscription.history?.filter(event => event.current_attempt !== false && event.task_id &&
     event.error_message?.includes('OFFLINE_UNRESOLVED') && !subscription.inventory?.episodes?.includes(event.episode)) ?? []
@@ -53,12 +57,14 @@ export function BackfillPanel({ subscription, onRefresh, onRss, initialBatch }: 
     if (active.current) setCloud(previous => ({ ...previous, [task]: stopped ? '已确认无在途任务，可补集' : '云端结果待核实，暂不补集' }))
   }
   const reason = unavailableReason(subscription)
-  const candidates = subscription.aired_episodes?.filter(n => {
+  const available = subscription.aired_episodes?.filter(n => {
+    if (!query.stock || query.stock.blocked || query.stock.episodes.some(e => e.number === n)) return false
     if (subscription.inventory?.episodes?.includes(n)) return false
     const task = subscription.history?.find(event => event.episode === n && event.current_attempt !== false)
     if (task?.error_message?.includes('OFFLINE_UNRESOLVED') && cloud[task.task_id ?? ''] !== '已确认无在途任务，可补集') return false
     return !task || includeExceptions && ['SUCCEEDED', 'FAILED', 'INTERRUPTED', 'PARTIAL_SUCCESS'].includes(task.status)
   }) ?? []
+  const candidates = available.filter(n => chosen.includes(n))
   useEffect(() => {
     if (!operation || busy || error) return
     const timer = setTimeout(() => void run(), 3500)
@@ -98,13 +104,35 @@ export function BackfillPanel({ subscription, onRefresh, onRss, initialBatch }: 
   }
 
   return <section className="space-y-3 rounded-xl border border-slate-200 p-3 text-sm">
+    <StockPanel query={query} />
+    {!operation && <fieldset disabled={busy || query.busy} className="grid gap-1 sm:grid-cols-2">
+      <legend>选择待下载集数 · 已选 {candidates.length} 集</legend>
+      <button type="button" onClick={() => setChosen(available)}>选择全部可补集</button>
+      <button type="button" onClick={() => setChosen([])}>清空选择</button>
+      {subscription.aired_episodes?.filter(n => !subscription.inventory?.episodes?.includes(n)).map(n => {
+        const task = subscription.history.find(e => e.episode === n && e.current_attempt !== false)
+        const state = query.stock?.episodes.find(e => e.number === n)
+        const why = query.stock?.blocked || state?.state || (!query.stock ? '等待核查' : available.includes(n)
+          ? task ? '异常集，核实原任务后补集' : '缺少正片，可下载'
+          : task?.error_message?.includes('OFFLINE_UNRESOLVED') ? '仅核实原任务'
+          : task && !includeExceptions ? '未选异常集' : '在途或待核实')
+        return <label key={n} className="flex min-h-10 items-center gap-2 text-xs">
+          <input type="checkbox" checked={candidates.includes(n)} disabled={!available.includes(n)}
+            onChange={e => setChosen(e.target.checked ? [...chosen, n] : chosen.filter(x => x !== n))} />
+          E{String(n).padStart(2, '0')} · {why}
+        </label>
+      })}
+    </fieldset>}
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="min-w-40 flex-1 text-xs leading-5 text-slate-600">
         {operation ? '请先核实本次补集结果。' : reason ?? '优先当前字幕组，资源不足时查找历史和其他组，不更换订阅。'}
       </p>
       {(!reason || operation) && <>
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={includeExceptions}
-        disabled={busy || !!operation} onChange={e => setIncludeExceptions(e.target.checked)} />同时补异常集</label>
+        disabled={busy || !!operation} onChange={e => {
+          setIncludeExceptions(e.target.checked)
+          if (!e.target.checked) setChosen(chosen.filter(n => !subscription.history.some(t => t.episode === n && t.current_attempt !== false)))
+        }} />同时补异常集</label>
       <Button type="button" className="h-11 shrink-0" disabled={busy || Boolean(!operation && (reason || !candidates.length))} onClick={run}>
         {busy ? '处理中…' : operation ? '查询补集结果' : `一键补集 · ${candidates.length} 集`}
       </Button>

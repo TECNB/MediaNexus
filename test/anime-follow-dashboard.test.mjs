@@ -13,7 +13,7 @@ function renderModule(file, mocks) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   })
   const exports = {}
-  runInNewContext(outputText, { exports, AbortController, setTimeout: () => 1, clearTimeout() {}, require: id => id === './episode-steps' ? {} : mocks[id] ?? require(id) })
+  runInNewContext(outputText, { exports, AbortController, setTimeout: () => 1, clearTimeout() {}, require: id => id === './episode-steps' ? { EpisodeSteps: 'steps' } : mocks[id] ?? require(id) })
   return exports
 }
 

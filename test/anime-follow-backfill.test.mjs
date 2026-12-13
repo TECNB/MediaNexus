@@ -16,6 +16,7 @@ function mount(subscription, storageBlocked = false) {
     { exports: ids, crypto: { getRandomValues: bytes => bytes.fill(1) } })
   const mocks = {
     './operation-id': ids,
+    '@/components/resources/season-stock': { StockPanel: 'stock', useSeasonStock: () => ({ stock: { episodes: [] } }) },
     react: {
       useState(value) {
         const at = i++
@@ -40,7 +41,7 @@ function mount(subscription, storageBlocked = false) {
   })
   function render() {
     i = 0
-    const result = component.BackfillPanel({ subscription, onRefresh() {} })
+    const result = component.BackfillPanel({ subscription: { history: [], ...subscription }, onRefresh() {} })
     const nodes = []
     function walk(node) {
       if (Array.isArray(node)) return node.forEach(walk)
@@ -49,20 +50,24 @@ function mount(subscription, storageBlocked = false) {
       walk(node.props.children)
     }
     walk(result)
-    return { button: nodes.find(node => node.type === 'button')?.props, links: nodes.filter(node => node.type === 'a').map(node => node.props.to), text: JSON.stringify(result) }
+    return { inputs: nodes.filter(node => node.type === 'input').map(node => node.props),
+      selectAll: nodes.find(node => node.props.children === '选择全部可补集')?.props,
+      button: nodes.find(node => node.type === 'button' && String(node.props.children).includes('一键补集'))?.props, links: nodes.filter(node => node.type === 'a').map(node => node.props.to), text: JSON.stringify(result) }
   }
   return { render, calls, finish: value => finish(value) }
 }
 
-test('one click sends only the rule and operation once, retains per-episode reasons and original task links', async () => {
+test('selection submits exactly the chosen episodes once, retains per-episode reasons and original task links', async () => {
   const sub = { rule_id: 65, binding_status: 'BOUND', inventory: { status: 'VERIFIED', episodes: [1] }, aired_episodes: [1, 2, 3] }
   const view = mount(sub)
+  assert.equal(view.render().button.disabled, true)
+  view.render().selectAll.onClick()
   const button = view.render().button
   assert.equal(view.calls.length, 0)
   const first = button.onClick()
   button.onClick()
-  assert.equal(view.render().button.disabled, true)
-  assert.deepEqual(JSON.parse(JSON.stringify(view.calls)), [[65, '01010101-0101-4101-8101-010101010101', true, [2, 3]]])
+  assert.equal(view.calls.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify(view.calls)), [[65, '01010101-0101-4101-8101-010101010101', false, [2, 3]]])
   view.finish({ complete: true, message: '完成', results: [
     { episode: 2, status: 'SUBMITTED', group: '实际组', task_id: 'task/1', reason: '等待入库' },
     { episode: 3, status: 'NOT_FOUND', reason: '暂无合适版本' },
@@ -78,9 +83,25 @@ test('one click sends only the rule and operation once, retains per-episode reas
 
 test('blocked session storage does not prevent a submission', async () => {
   const view = mount({ rule_id: 65, binding_status: 'BOUND', inventory: { status: 'VERIFIED', episodes: [] }, aired_episodes: [1] }, true)
+  view.render().selectAll.onClick()
   const submit = view.render().button.onClick()
   assert.equal(view.calls.length, 1)
   view.finish({ complete: true, message: '已核查', results: [] })
   await submit
   assert.match(view.render().text, /已核查/)
+})
+
+test('exception toggle removes failed episode and keeps the chosen gap', async () => {
+  const view = mount({ rule_id: 65, binding_status: 'BOUND', inventory: { status: 'VERIFIED', episodes: [] },
+    aired_episodes: [1, 2, 3], history: [{ episode: 2, status: 'FAILED', current_attempt: true }] })
+  view.render().inputs[3].onChange({ target: { checked: true } })
+  view.render().inputs[0].onChange({ target: { checked: true } })
+  view.render().inputs[1].onChange({ target: { checked: true } })
+  assert.match(view.render().button.children, /2 集/)
+  view.render().inputs[3].onChange({ target: { checked: false } })
+  assert.match(view.render().button.children, /1 集/)
+  const sent = view.render().button.onClick()
+  assert.deepEqual(Array.from(view.calls[0][3]), [1])
+  view.finish({ complete: true, message: '已核查', results: [] })
+  await sent
 })

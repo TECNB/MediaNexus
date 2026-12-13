@@ -1,3 +1,4 @@
+import { duration } from '@/components/task-center/execution-format'
 import { TaskProgress } from '@/components/task-center/task-progress'
 import { Badge } from '@/components/task-center/task-evidence'
 import { taskStages } from '@/lib/task-log'
@@ -8,10 +9,17 @@ export function EpisodeSteps({ event, compact = false, collected = false }: {
   event: AnimeFollowEpisode; compact?: boolean; collected?: boolean
 }) {
   const step = executionStep(event)
+  const times = [event.task_created_at, event.submitted_at, event.organizing_at, event.delivery_at, event.finished_at]
+  const captions = times.map((value, index) => {
+    if (index === 4) return event.status === 'SUCCEEDED' ? '已完成' : '—'
+    const elapsed = Date.parse(times[index + 1] || '') - Date.parse(value || '')
+    return elapsed >= 0 ? duration(elapsed) : index > step ? '未开始' : '未知'
+  })
   const failed = !isActiveAttempt(event) && event.status !== 'SUCCEEDED'
   const label = collected ? '已收录' : failed ? '需处理' : step === 4 ? '等待收录' : taskStages[step].label
   return <div className="flex min-w-0 flex-wrap items-center gap-2 py-1" aria-label={label}>
-    <TaskProgress step={step} compact={compact} tone={failed ? 'bad' : step === 4 ? 'ok' : 'active'} />
+    {!compact && event.resumed_at && <small className="basis-full text-amber-800">已从原任务断点续接，阶段耗时包含中断等待</small>}
+    <TaskProgress captions={compact ? undefined : captions} step={step} compact={compact} tone={failed ? 'bad' : step === 4 ? 'ok' : 'active'} />
     <Badge tone={collected ? 'ok' : failed ? 'bad' : step === 4 ? 'warn' : 'active'}
       text={step < 4 ? `${label} · ${step + 1}/5` : label} />
   </div>

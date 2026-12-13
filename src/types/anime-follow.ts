@@ -31,6 +31,10 @@ export type AnimeFollowEpisode = {
   batch_id?: string | null
   current_attempt?: boolean
   rule_id?: string
+  submitted_at?: string | null
+  organizing_at?: string | null
+  delivery_at?: string | null
+  resumed_at?: string | null
   task_created_at?: string | null
   source?: 'BACKFILL' | 'AUTO'
   source_group?: string | null

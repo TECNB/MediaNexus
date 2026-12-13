@@ -11,6 +11,26 @@ const control = 'h-11 w-full rounded-lg border border-slate-200 bg-white px-3 te
 type PendingOperation = Pick<AnimeFollowRssChange, 'operation_id' | 'rule_id'> & { fill?: boolean }
 const storageKey = (ruleId: number) => `anime-follow:rss-change:${ruleId}`
 
+// Only describe explicit subtitle tags. Audio tracks, file extensions and the group are not evidence.
+function subtitleSpec(subtitle: string | null, title: string) {
+  const raw = (subtitle ?? '').trim()
+  const tags = [raw, title].join(' ').replace(/_/g, ' ')
+  if (/[无無]字(?:幕|版|\]|】)|\bno[ -]?subs?\b/i.test(tags) || /^[无無]字$/.test(raw)) return '无字幕'
+
+  const languages = []
+  if (/[简簡][体體中繁日英内內外]|[繁中][简簡]|\b(?:CHS|SC|ZH[ -]?(?:CN|HANS))\b/i.test(tags) || /^[简簡]$/.test(raw)) languages.push('简中')
+  if (/繁[体體中简簡日英内內外]|[简簡中]繁|\b(?:CHT|TC|ZH[ -]?(?:TW|HANT))\b/i.test(tags) || raw === '繁') languages.push('繁中')
+  if (!languages.length && /中文|中字|中[日英][双雙][语語]|\bCHI\b/i.test(tags)) languages.push('中文')
+  if (/[中简簡繁]日[双雙][语語]|日[语語文]字幕|日字|\b(?:jpn|japanese) subs?\b/i.test(tags) || /日[语語文]|\b(?:jpn|japanese)\b/i.test(raw)) languages.push('日文')
+  if (/[中简簡繁]英[双雙][语語]|英[语語文]字幕|英字|\b(?:eng|english) subs?\b/i.test(tags) || /英[语語文]|\b(?:eng|english)\b/i.test(raw)) languages.push('英文')
+
+  const modes = []
+  if (/[内內]嵌|硬字幕|\bhard[ -]?subs?\b/i.test(tags)) modes.push('内嵌')
+  if (/[内內]封|封装字幕|\bmuxed subs?\b/i.test(tags)) modes.push('内封')
+  if (/外[挂掛]|\bexternal subs?\b/i.test(tags)) modes.push('外挂')
+  return [languages.length ? '字幕 ' + languages.join(' / ') : '字幕语言未知', modes.join(' / ') || '字幕方式未知'].join(' · ')
+}
+
 function readOperation(ruleId: number): PendingOperation | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(storageKey(ruleId)) ?? 'null')
@@ -213,7 +233,14 @@ export function RssSelectionModal({ subscription, onClose, onConfirmed }: { subs
         {providerError && <p role="alert" className="text-sm text-rose-700">{providerError}<Button type="button" variant="outline" onClick={() => { if (invalidate(true)) setProviderAttempt(value => value + 1) }} className="ml-3 h-11">重试站点</Button></p>}
         <div className="grid grid-cols-2 gap-3">{([['resolution', '分辨率', resolution, setResolution], ['subtitle', '字幕', subtitle, setSubtitle]] as const).map(([field, label, value, setValue]) => <div key={field}><label htmlFor={`follow-rss-${field}`} className="mb-2 block text-xs font-medium">{label}</label><select id={`follow-rss-${field}`} value={value} onChange={event => { if (invalidate()) setValue(event.target.value) }} className={control}><option value="">全部</option>{[...new Set(items.map(item => item[field] || '未知'))].sort().map(option => <option key={option}>{option}</option>)}</select></div>)}</div>
         <div aria-live="polite" aria-busy={loading} className="space-y-2">
-          {loading ? <p role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />正在搜索候选…</p> : error ? <p role="alert" className="text-sm text-rose-700">{error}<Button type="button" variant="outline" onClick={() => { if (invalidate(true)) setRequest(current => ({ ...current, attempt: current.attempt + 1 })) }} className="ml-3 h-11">重试</Button></p> : providers.length > 0 && !visible.length ? <p className="py-8 text-center text-sm text-slate-500">没有符合条件的候选，调整名称、站点或筛选，也可手动输入 RSS。</p> : visible.map((item, index) => <button key={`${item.candidate_ref}:${index}`} type="button" disabled={locked || !item.candidate_ref} aria-pressed={selection === item} onClick={() => { if (invalidate()) setSelection(item) }} className={cn('w-full rounded-lg border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500', selection === item ? 'border-slate-900 bg-slate-100' : 'border-slate-200 hover:bg-slate-50')}><span className="block break-words text-sm font-semibold">{item.title} · 第 {item.season} 季</span><span className="mt-1 block break-words text-xs text-slate-500">{[item.group || '字幕组未知', item.resolution, item.subtitle, item.source].filter(Boolean).join(' · ')}{item.subscribed ? ' · 已有订阅' : ''}</span></button>)}
+          {loading ? <p role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />正在搜索候选…</p> : error ? <p role="alert" className="text-sm text-rose-700">{error}<Button type="button" variant="outline" onClick={() => { if (invalidate(true)) setRequest(current => ({ ...current, attempt: current.attempt + 1 })) }} className="ml-3 h-11">重试</Button></p> : providers.length > 0 && !visible.length ? <p className="py-8 text-center text-sm text-slate-500">没有符合条件的候选，调整名称、站点或筛选，也可手动输入 RSS。</p> : visible.map((item, index) => <button key={`${item.candidate_ref}:${index}`} type="button" disabled={locked || !item.candidate_ref} aria-pressed={selection === item} onClick={() => { if (invalidate()) setSelection(item) }} className={cn('w-full rounded-lg border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500', selection === item ? 'border-slate-900 bg-slate-100' : 'border-slate-200 hover:bg-slate-50')}>
+            <span className="block break-words text-sm font-semibold">{item.title} · 第 {item.season} 季</span>
+            {item.season !== subscription.season && <span className="mt-1 block text-xs font-medium text-amber-800">
+              与目标第 {subscription.season} 季不符，预览时将核实季度和偏移。
+            </span>}
+            <span className="mt-1 block break-words text-xs text-slate-500">{[item.group || '字幕组未知', item.resolution || '画质未知', item.source].filter(Boolean).join(' · ')}{item.subscribed ? ' · 已有订阅' : ''}</span>
+            <span className="mt-1 block break-words text-xs text-slate-700">{subtitleSpec(item.subtitle, item.original_title || item.title)}</span>
+          </button>)}
         </div>
       </div>}
     </fieldset>)}
@@ -236,7 +263,7 @@ export function RssSelectionModal({ subscription, onClose, onConfirmed }: { subs
                 {selected || reason === '已收录' ? reason : '跳过 · ' + reason}</span>
             </div>
             <p className="break-words">{row.title}</p>
-            <p className="text-xs text-slate-500">{[{ CURRENT: '新 RSS', HISTORY: '同组历史', OTHER: '其他字幕组兜底' }[row.source], row.resolution, row.subtitle, row.exception && '异常集'].filter(Boolean).join(' · ')}</p>
+            <p className="text-xs text-slate-500">{[{ CURRENT: '新 RSS', HISTORY: '同组历史', OTHER: '其他字幕组兜底' }[row.source], row.resolution || '画质未知', subtitleSpec(row.subtitle, row.title), row.exception && '异常集'].filter(Boolean).join(' · ')}</p>
           </li>
         })}</ol>
       </>}
