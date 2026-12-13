@@ -1,5 +1,5 @@
-import { useCallback, useContext, useEffect, useRef, useState, type UIEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type UIEvent } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -138,6 +138,9 @@ export function TaskCenterDetailPage() {
 function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string | null; taskId?: string }) {
   const { refresh: refreshReminders } = useContext(ReminderContext)
   const navigate = useNavigate()
+  const location = useLocation()
+  // TaskDetail 按任务标识重新挂载，只在进入时定位，轮询不打断日志阅读。
+  useLayoutEffect(() => window.scrollTo(0, 0), [])
   const [isPageVisible, setIsPageVisible] = useState(
     () => document.visibilityState === 'visible',
   )
@@ -374,7 +377,7 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
       const detail = { ...next, logs: previous.logs, logs_has_older: previous.logs_has_older, logs_has_newer: true }
       detailRef.current = detail
       setPageState({ status: 'success', detail, message: null })
-      setDecisionNotice(action === 'RECHECK' ? '核查完成，已更新任务状态。' : '已提交，任务状态已更新。')
+      setDecisionNotice(action === 'RECHECK' ? '核查已受理，请查看原断点和最新进度。' : '已提交，任务状态已更新。')
     } catch (error) {
       if (!controller.signal.aborted) setDecisionNotice(sanitizeLogText(error instanceof Error ? error.message : '操作结果待核实，请刷新任务。'))
     } finally {
@@ -637,13 +640,11 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
           <p className="mt-2 text-sm text-slate-500">
             {pageState.message ?? '入库任务日志加载失败，请稍后重试。'}
           </p>
-          <Link
-            to="/tasks"
-            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            返回任务中心
-          </Link>
+          <Button asChild className="mt-6">
+            {location.state?.paths?.includes(location.pathname)
+              ? <button type="button" onClick={() => navigate(-1)}><ArrowLeft />{location.state.fromLtx ? '返回 LTX 原位替换' : '返回列表'}</button>
+              : <Link to="/tasks"><ArrowLeft />返回任务中心</Link>}
+          </Button>
         </div>
       </PageContainer>
     )
@@ -651,7 +652,7 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
 
   const detail = pageState.detail
   const isPolling = detail.is_active || detail.logs_has_newer
-  const recovering = detail.execution?.actions.some(action => action === 'RECHECK' || action === 'RESUME')
+  const recovering = detail.execution?.actions.some(action => action === 'RECHECK' || action === 'RESUME' || action === 'REQUEUE')
   const showManualMagnetRetry = !recovering && detail.retry_actions?.includes('MAGNET')
   const showReleaseSelection = !recovering && detail.retry_actions?.includes('RELEASE')
   const showAdultBatchRetry = !recovering && canRetryAdultBatch(detail)

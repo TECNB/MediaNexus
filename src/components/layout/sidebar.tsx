@@ -13,8 +13,8 @@ import {
   Users,
   Zap,
 } from 'lucide-react'
-import { useState } from 'react'
-import { NavLink, useMatch } from 'react-router-dom'
+import { useLayoutEffect, useState } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
@@ -75,8 +75,9 @@ function SidebarLink({ icon: Icon, label, to }: NavigationItem) {
 
 export function Sidebar() {
   const { user } = useAuth()
-  const followPage = useMatch('/anime-follow')
+  const { key } = useLocation()
   const [navOpen, setNavOpen] = useState(false)
+  useLayoutEffect(() => setNavOpen(false), [key])
   const { visible } = useAutomationAccess()
   const memberAutomation = visible('bgm') ? '/automation/bgm-wishlist'
     : visible('douban') ? '/automation/douban-wishlist' : visible('wecom') ? '/automation/wecom' : visible('charts') ? '/automation/douban-charts' : null
@@ -90,10 +91,10 @@ export function Sidebar() {
 
   return (
     <aside className="border-b border-slate-200 bg-slate-50 md:sticky md:top-0 md:h-screen md:border-b-0 md:border-r">
-      {followPage && <button type="button" aria-expanded={navOpen} aria-controls="admin-navigation"
+      <button type="button" aria-expanded={navOpen} aria-controls="admin-navigation"
         className="min-h-11 w-full px-4 text-left text-sm font-medium text-slate-700 md:hidden"
-        onClick={() => setNavOpen(open => !open)}>{navOpen ? '收起导航' : '展开导航'}</button>}
-      <div id="admin-navigation" className={cn('h-full flex-col', followPage && !navOpen ? 'hidden md:flex' : 'flex')}>
+        onClick={() => setNavOpen(open => !open)}>{navOpen ? '收起导航' : '展开导航'}</button>
+      <div id="admin-navigation" className={cn('h-full flex-col', navOpen ? 'flex' : 'hidden md:flex')}>
         <SidebarBrand />
 
         <ScrollArea className="flex-1">

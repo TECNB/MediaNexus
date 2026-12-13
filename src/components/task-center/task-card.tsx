@@ -62,12 +62,16 @@ export function TaskCard({
   now,
   paths,
   remember,
+  packageOpen,
+  onPackageToggle,
 }: {
   item: OpenListTaskCenterItem
   relative: boolean
   now: number
   paths: string[]
   remember: () => void
+  packageOpen: boolean
+  onPackageToggle: (id: string, open: boolean) => void
 }) {
   const { icon: Icon, stage, label, color } = presentation(item.display)
   const meta = [
@@ -78,15 +82,20 @@ export function TaskCard({
     .filter(Boolean)
     .join(' · ')
   const updated = item.updated_at ?? item.created_at
-  if (item.packages?.length) return <details className="rounded-xl border bg-card">
+  const time = <time dateTime={updated ?? undefined} title={updateTime(updated, false, now)}>
+    <Clock3 size={13} />
+    {updateTime(updated, relative, now)}
+  </time>
+  if (item.packages?.length) return <details className="group rounded-xl border bg-card" open={packageOpen}
+    onToggle={event => onPackageToggle(item.id, event.currentTarget.open)}>
     <summary className="ingest-card cursor-pointer">
       <Poster item={item} />
       <span className="ingest-copy">
         <strong className="ingest-name">{workTitle(sanitizeLogText(item.title), item.season)} · 第 {item.season} 季</strong>
         <span className="ingest-state"><span className={color}><Icon className="inline size-4" /> {label}</span> 组合入库</span>
-        <span className="ingest-meta">{item.progress_summary}</span>
+        <span className="ingest-meta"><span>{item.progress_summary}</span>{time}</span>
       </span>
-      <ChevronRight size={18} />
+      <ChevronRight size={18} className="ingest-arrow shrink-0 group-open:rotate-90 motion-safe:transition-transform" />
     </summary>
     {item.packages.map(part => {
       const state = presentation(part.display)
@@ -120,10 +129,7 @@ export function TaskCard({
         </span>
         <span className="ingest-meta">
           <span>{meta}</span>
-          <time dateTime={updated ?? undefined} title={updateTime(updated, false, now)}>
-            <Clock3 size={13} />
-            {updateTime(updated, relative, now)}
-          </time>
+          {time}
         </span>
       </span>
       <ChevronRight size={18} className="ingest-arrow shrink-0" />

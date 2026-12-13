@@ -23,6 +23,8 @@ export type LtxReplacementView = {
   daily_days: number
   weekly_days: number
   running: boolean
+  pause_requested?: boolean
+  resumed_at?: string | null
   last_run: LtxRun | null
   current_run?: LtxRun | null
 }
@@ -81,6 +83,10 @@ export function getLtxReplacement(signal?: AbortSignal) {
 
 export function saveLtxReplacement(body: { enabled: boolean; daily_days: number; weekly_days: number }, signal?: AbortSignal) {
   return request<LtxReplacementView>(() => javaApiClient.put('/api/v1/admin/ltx-replacement', body, { signal }))
+}
+
+export function pauseLtxReplacement(id: string, signal: AbortSignal) {
+  return request<LtxReplacementView>(() => javaApiClient.post(`/api/v1/admin/ltx-replacement/runs/${encodeURIComponent(id)}/pause`, {}, { signal }))
 }
 
 export function startLtxReplacement(scope: 'DAILY' | 'WEEKLY', signal?: AbortSignal) {

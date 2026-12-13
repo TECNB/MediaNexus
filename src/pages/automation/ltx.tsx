@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { PageContainer } from '@/components/layout/page-container'
 import { Button } from '@/components/ui/button'
 import {
-  getLtxReplacement, LtxConflict, scopes, saveLtxReplacement, startLtxReplacement,
+  pauseLtxReplacement, getLtxReplacement, LtxConflict, scopes, saveLtxReplacement, startLtxReplacement,
   type LtxReplacementView, type LtxRun,
 } from '@/lib/api/ltx-replacement'
 import { Badge, RunFeedback } from './ltx-report'
@@ -145,6 +145,22 @@ export function LtxReplacementPage() {
       if (mounted.current) setWorking('')
     }
   }
+  async function pause() {
+    if (!view?.current_run || busy.current || selected) return
+    busy.current = true
+    readController.current?.abort()
+    const controller = new AbortController()
+    actionController.current = controller
+    try {
+      const next = await pauseLtxReplacement(view.current_run.id, controller.signal)
+      if (mounted.current) { setView(next); setNotice('已申请暂停，当前项核实结束后停止领取。') }
+    } catch {
+      if (mounted.current) setNotice('暂停结果待核实，请查看当前轮次。')
+    } finally {
+      busy.current = false
+      if (mounted.current) setRefresh(n => n + 1)
+    }
+  }
   return <PageContainer title="LTX 原位替换" description="在原来的 STRM 路径上换入单文件 LTX。不改云盘文件名，不发送 Emby 删除请求。" actions={<Link className="ltx-task-link" to="/tasks?source=LTX">前往任务中心查看 LTX 任务 →</Link>}>
     <AutomationNavigation active="ltx" />
     <div className="ltx-page">
@@ -152,7 +168,8 @@ export function LtxReplacementPage() {
         <section className="ltx-card">
           <div className="ltx-between"><div className="ltx-inline"><Badge tone={view.enabled ? 'emerald' : 'slate'}>{view.enabled ? '定时已开启' : '定时未开启'}</Badge><div className="text-sm"><strong>每日近 {view.daily_days} 天</strong><span className="ltx-muted"> · </span><strong>每周补 {view.daily_days === view.weekly_days ? '空窗口' : `${view.daily_days}–${view.weekly_days} 天`}</strong><span className="ltx-small ltx-muted ml-2">定时 03:40 / 周一 04:40（北京时间）</span></div></div>
             <div className="ltx-inline"><Button size="sm" variant="outline" disabled={!!selected} aria-expanded={drawer || dirty} aria-controls="ltx-policy" onClick={() => setDrawer(value => !value)}>{drawer || dirty ? '收起策略设置' : '调整策略设置'}{dirty ? ' · 未保存' : ''}</Button>{(['DAILY', 'WEEKLY'] as const).map(scope =>
-              <Button key={scope} size="sm" variant={scope === 'DAILY' ? 'default' : 'outline'} disabled={blocked(scope)} onClick={() => void mutate(scope)}>{actionLabel(scope)}</Button>)}</div>
+              <Button key={scope} size="sm" variant={scope === 'DAILY' ? 'default' : 'outline'} disabled={blocked(scope)} onClick={() => void mutate(scope)}>{actionLabel(scope)}</Button>)}
+              {view.running && view.current_run && !selected && <Button variant="outline" disabled={!!working || view.pause_requested} onClick={() => void pause()}>{view.pause_requested ? '正在安全暂停…' : '暂停后续领取'}</Button>}</div>
           </div>
           {(drawer || dirty) && <form id="ltx-policy" className="ltx-policy" onSubmit={event => { event.preventDefault(); void mutate('save') }}>
             <fieldset disabled={!!working || !!selected} className="ltx-policy-fields"><label className="ltx-day">每日回看（天）<input inputMode="numeric" aria-describedby="ltx-day-hint" aria-invalid={!!invalid} value={draft.daily} onChange={event => setDraft(current => ({ ...current, daily: event.target.value }))} /></label><label className="ltx-day">每周补看（天）<input inputMode="numeric" aria-describedby="ltx-day-hint" aria-invalid={!!invalid} value={draft.weekly} onChange={event => setDraft(current => ({ ...current, weekly: event.target.value }))} /></label>

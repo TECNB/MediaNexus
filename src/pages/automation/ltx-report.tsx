@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { ChevronRight, Clock3, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { TaskProgress } from '@/components/task-center/task-progress'
@@ -13,9 +13,10 @@ import {
 type Scope = keyof typeof scopes
 const statuses: Record<string, [string, string]> = {
   SUCCEEDED: ['已完成', 'emerald'], PARTIAL_SUCCESS: ['部分完成', 'amber'],
+  PAUSED_MANUAL: ['已手动暂停', 'amber'], PAUSED_READ: ['连续异常已暂停', 'rose'],
   FAILED: ['失败', 'rose'], INTERRUPTED: ['已中断', 'rose'],
 }
-const trigger = (summary: LtxSummary) => summary.trigger_type === 'SCHEDULED' ? '定时' : summary.trigger_type === 'MANUAL' ? '手动' : '来源未记录'
+const trigger = (summary: LtxSummary) => summary.trigger_type === 'SCHEDULED' ? '定时' : summary.trigger_type === 'MANUAL' ? '手动' : '来源未记录 · ' + summary.run.id.slice(0, 8)
 const stamp = (value: string) => new Date(value).toLocaleString('zh-CN', {
   month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'Asia/Shanghai',
 })
@@ -25,7 +26,12 @@ export function Badge({ children, tone = 'slate' }: { children: ReactNode; tone?
   return <span className={'ltx-badge ltx-' + tone}>{children}</span>
 }
 
+// 轮次和页码由 URL 恢复。滚动点只留在内存，按原路由条目匹配。
+type ReturnPoint = { key: string; y: number }
+let returnPoint: ReturnPoint | undefined
+
 function Task({ item, now, interrupted }: { item: LtxEntry; now: number; interrupted: boolean }) {
+  const { key } = useLocation()
   const failed = item.outcome === 'FAILED' || interrupted
   const done = item.outcome === 'REPLACED'
   const step = item.display ? presentation(item.display).step : -1
@@ -52,12 +58,13 @@ function Task({ item, now, interrupted }: { item: LtxEntry; now: number; interru
     {item.display && <TaskProgress step={step} tone={tone} captions={captions} />}
   </>
   return item.detail_path
-    ? <Link className="ltx-work" to={item.detail_path} state={{ paths: [item.detail_path], fromLtx: true }}>{body}</Link>
+    ? <Link className="ltx-work" to={item.detail_path} state={{ paths: [item.detail_path], fromLtx: true }}
+        onClick={() => { returnPoint = { key, y: window.scrollY } }}>{body}</Link>
     : <article className="ltx-work">{body}</article>
 }
 
-function Round({ report, running, past, started }: {
-  report: LtxReport; running: boolean; past: boolean; started: string
+function Round({ report, running, past, started, resumed }: {
+  report: LtxReport; resumed?: string | null; running: boolean; past: boolean; started: string
 }) {
   const { summary, items } = report
   const { run, total, daily_days, weekly_days } = summary
@@ -86,7 +93,7 @@ function Round({ report, running, past, started }: {
         <h2>{title}</h2>
         <Badge tone={active ? 'sky' : tone}>{past ? '历史记录 · 只读' : active ? mine ? '本次手动启动' : '已有任务' : status}</Badge>
       </div>
-      {(active || finished) && <time className="ltx-muted">{finished ? '耗时 ' : '已运行 '}{duration(Math.max(0, Math.floor(elapsed / 1000) * 1000))}</time>}
+      {(active || finished) && <time className="ltx-muted">{active && resumed && '本次运行 ' + duration(Math.max(0, now - Date.parse(resumed))) + ' · '}跨暂停总时长 {duration(Math.max(0, Math.floor(elapsed / 1000) * 1000))}</time>}
     </div>
     <p className="ltx-muted mt-1">{trigger(summary)} · {stamp(run.started_at)}{run.finished_at && ' — ' + stamp(run.finished_at)} · {run.scope === 'DAILY' ? '最近 ' + daily_days + ' 天' : daily_days === weekly_days ? '空窗口' : daily_days + '–' + weekly_days + ' 天前'}</p>
     <div className={'mt-4 rounded-xl p-3 ' + (active ? 'bg-sky-50 text-sky-800' : run.failed || !finished ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-800')}>
@@ -94,7 +101,8 @@ function Round({ report, running, past, started }: {
         <strong className="ltx-inline [overflow-wrap:anywhere]">{active && <Loader2 className="size-4 motion-safe:animate-spin" />}{stage}</strong>
         <span>{count}{total != null && ' / ' + total} 项已处理</span>
       </div>
-      <progress aria-label="本轮处理进度" className="ltx-track" max={total || 1} value={total == null && active ? undefined : total === 0 && finished ? 1 : count} />
+      {run.status === 'PAUSED_READ' && <p role="alert">连续两项未通过核实，已停止领取。请核对下方失败项和原版备份后再继续。</p>}
+      {total == null && !active ? <span>Ⅱ 已暂停 · 总数未知</span> : <progress aria-label="本轮处理进度" className="ltx-track" max={total || 1} value={total == null && active ? undefined : total === 0 && finished ? 1 : count} />}
     </div>
     <div className="ltx-between my-4">
       <strong>{cards.length || finished ? '单项任务' : '本轮动态'}</strong>
@@ -127,6 +135,10 @@ type RoundProps = {
 
 export function RunFeedback({ view, selected, started, submitting, page, changePage, select }: RoundProps) {
   const region = useRef<HTMLElement>(null)
+  const { key } = useLocation()
+  const pending = useRef<ReturnPoint | { run: string } | null>(
+    returnPoint?.key === key ? returnPoint : selected ? { run: selected } : null,
+  )
   const latest = view.current_run ?? view.last_run
   const id = selected || (latest?.details_available ? latest.id : '')
   const [report, setReport] = useState<LtxReport>()
@@ -174,19 +186,32 @@ export function RunFeedback({ view, selected, started, submitting, page, changeP
     return () => controller.abort()
   }, [page, lastId, retry])
   function switchTo(value: string) {
+    pending.current = { run: value }
     select(value)
-    region.current?.focus({ preventScroll: true })
-    region.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
   }
   const pages = Math.max(1, Math.ceil((history?.total ?? 0) / 5))
   const visible = report?.summary.run.id === id && (!(selected || finished) || report.summary.run.finished_at) ? report : null
+  // 等异步内容撑开后定位一次，避免浏览器把视口锚在历史列表或轮询时跳回标题。
+  useLayoutEffect(() => {
+    const target = pending.current
+    if (!target || (id && !visible && !error)) return
+    if ('y' in target) {
+      if (target.key !== key || (!history && !historyError)) return
+      window.scrollTo(0, target.y)
+    } else {
+      if (target.run !== selected) return
+      region.current?.focus({ preventScroll: true })
+      region.current?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    }
+    pending.current = null
+  }, [key, selected, id, visible, error, history, historyError])
   return <>
     <section className="ltx-card scroll-mt-16 focus:outline-none" ref={region} tabIndex={-1}>
       {selected && <Button className="mb-3" variant="outline" size="sm" onClick={() => switchTo('')}>返回当前轮次{view.current_run && ' · 已处理 ' + processed(view.current_run) + ' 项'}</Button>}
       {error && <div role="alert" className="ltx-banner ltx-rose">{error}<Button size="sm" variant="outline" onClick={readAgain}>重新读取</Button></div>}
       {submitting ? <div role="status"><h2>正在确认能否启动{scopes[submitting]}</h2><progress className="ltx-track" aria-label="正在提交请求" /></div>
         : view.running && !view.current_run && !selected ? <h2>已有任务正在核实续接</h2>
-        : visible ? <Round key={id} report={visible} running={live} past={!!selected} started={started} />
+        : visible ? <Round key={id} report={visible} resumed={view.resumed_at} running={live} past={!!selected} started={started} />
         : id ? !error && <p role="status">{live && latest && started === latest.id ? '你刚刚启动了' + scopes[latest.scope] : '正在读取轮次…'}</p>
         : <><div className="ltx-inline"><h2>当前没有任务在运行</h2><Badge>可执行</Badge></div>
           <p className="ltx-muted mt-2">选择上方任一窗口即可开始。</p>

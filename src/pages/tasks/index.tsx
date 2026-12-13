@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeftRight,
@@ -84,6 +84,8 @@ let saved:
       page: number
       pageSize: number
       relative: boolean
+      expanded: boolean
+      openPackages: string[]
       y: number
     }
   | undefined
@@ -219,7 +221,7 @@ export function TaskCenterPage() {
     previousFilters.current = filters
   }, [filters])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (pageState.status !== 'success' || restoreY.current == null) return
     window.scrollTo(0, restoreY.current)
     restoreY.current = undefined
@@ -263,8 +265,15 @@ export function TaskCenterPage() {
   const options: TaskState[] =
     view === 'ALL' ? stateKeys : view === 'NEEDS_ATTENTION' ? ['WAITING', 'ERROR'] : []
   const [expanded, setExpanded] = useState(
-    !!initial?.search || productFilter !== 'ALL' || sourceFilter !== 'ALL',
+    initial?.expanded ?? (productFilter !== 'ALL' || sourceFilter !== 'ALL'),
   )
+  const [openPackages, setOpenPackages] = useState<string[]>(initial?.openPackages ?? [])
+  function onPackageToggle(id: string, open: boolean) {
+    setOpenPackages(ids => {
+      if (ids.includes(id) === open) return ids
+      return open ? [...ids, id] : ids.filter(value => value !== id)
+    })
+  }
   const paths = data?.items.map((item) => item.detail_path) ?? []
   const remember = () => {
     saved = {
@@ -279,6 +288,8 @@ export function TaskCenterPage() {
       page,
       pageSize,
       relative,
+      expanded,
+      openPackages,
       y: window.scrollY,
     }
   }
@@ -290,7 +301,8 @@ export function TaskCenterPage() {
   const cards = (group?: TaskState) =>
     data?.items
       .filter((item) => !group || item.display?.state === group)
-      .map((item) => <TaskCard key={item.packages?.length ? item.id : item.detail_path} {...{ item, relative, now, paths, remember }} />)
+      .map((item) => <TaskCard key={item.packages?.length ? item.id : item.detail_path}
+        packageOpen={openPackages.includes(item.id)} {...{ item, relative, now, paths, remember, onPackageToggle }} />)
 
   return (
     <section className="mx-auto max-w-[1240px] [container-type:inline-size]">
