@@ -1,14 +1,11 @@
-import { formatReleaseSize } from '@/lib/release-size'
+import { ReleasePicker } from '@/components/resources/release-picker'
+import type { EpisodeMatches } from '@/types/resources'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Clock3, RefreshCw } from 'lucide-react'
 
 import { PageContainer } from '@/components/layout/page-container'
-import { ReleaseEpisodeCoverage } from '@/components/resources/release-episode-coverage'
-import { ReleaseReviewBadges, ReleaseReviewDetails } from '@/components/resources/release-review'
 import { ReleaseComparisonProgress } from '@/components/resources/release-comparison-progress'
-import { isReleaseSelectionDisabled, requiresUnverifiedRisk, unverifiedReleaseWarning } from '@/lib/release-selection'
-import { Button } from '@/components/ui/button'
 import { AnimeFollowSearch } from '@/components/resources/anime-follow-search'
 import {
   AnimeModeSwitch,
@@ -52,7 +49,6 @@ import {
 } from '@/lib/resource-search-history'
 import { useAuth } from '@/lib/use-auth'
 import { formatElapsedMessage, useElapsedNow } from '@/lib/use-elapsed-time'
-import { cn } from '@/lib/utils'
 import type {
   MagnetIngestTaskStatus,
   MovieMagnetIngestTask,
@@ -110,22 +106,18 @@ type RecentIngestState = {
   message: string | null
 }
 
-type SearchLanguage = 'chinese' | 'english' | 'unknown'
-
 type AutoReleaseConfirmation = {
   item: SearchableResourceItem
   itemKey: string
   mediaType: RecentIngestMediaType
   taskProductType: 'SERIES' | 'ANIME' | null
   qualityTag: OpenListQualityTag
-  selectedQualityTag: OpenListQualityTag
   seasonNumber: number | null
-  release: ProwlarrRelease | null
   comparison?: ReleaseComparison | null
+  aliases: string[]
   releases: ProwlarrRelease[]
-  query: string
-  searchLanguage: SearchLanguage
   libraryPresence: MediaLibraryPresenceData | null
+  submitError?: { ref: string; message: string }
   isSubmitting: boolean
 }
 
@@ -276,135 +268,6 @@ function getTaskRoute(mediaType: RecentIngestMediaType, taskId: string) {
 function getPublishRoute() {
   return '/resources/publish'
 }
-
-function hasChineseText(value: string) {
-  return /[\u3400-\u9fff]/.test(value)
-}
-
-function hasLatinText(value: string) {
-  return /[A-Za-z]/.test(value)
-}
-
-function getSearchLanguage(term: string): SearchLanguage {
-  if (hasChineseText(term)) {
-    return 'chinese'
-  }
-  if (hasLatinText(term)) {
-    return 'english'
-  }
-  return 'unknown'
-}
-
-function getItemSearchLanguage(item: SearchableResourceItem) {
-  return getSearchLanguage(`${item.title} ${item.original_title ?? ''}`)
-}
-
-function normalizeReleaseTitleText(value: string | null | undefined) {
-  if (!value?.trim()) {
-    return ''
-  }
-  return value
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/\p{M}+/gu, '')
-    .replace(/[^0-9a-z\u4e00-\u9fff\u3040-\u30ff]+/g, '')
-}
-
-function releaseTitleMatches(releaseTitle: string, title: string | null) {
-  const normalizedTitle = normalizeReleaseTitleText(title)
-  if (!normalizedTitle) {
-    return false
-  }
-  return normalizeReleaseTitleText(releaseTitle).includes(normalizedTitle)
-}
-
-type ReleaseTitleTendency = 'display' | 'original' | 'identifier'
-
-function getReleaseTitleTendency(
-  release: ProwlarrRelease,
-  item: SearchableResourceItem,
-): ReleaseTitleTendency {
-  const normalizedTitle = normalizeReleaseTitleText(item.title)
-  const normalizedOriginalTitle = normalizeReleaseTitleText(item.original_title)
-
-  if (releaseTitleMatches(release.title, item.title)) {
-    return 'display'
-  }
-  if (
-    normalizedOriginalTitle &&
-    normalizedOriginalTitle !== normalizedTitle &&
-    releaseTitleMatches(release.title, item.original_title)
-  ) {
-    return 'original'
-  }
-  if (release.match_source?.trim() === '展示标题') {
-    return 'display'
-  }
-  if (release.match_source?.trim() === '原始标题') {
-    return 'original'
-  }
-  return 'identifier'
-}
-
-function releaseTendencyLabel(
-  tendency: ReleaseTitleTendency,
-  item: SearchableResourceItem,
-) {
-  if (tendency === 'display') {
-    return hasChineseText(item.title) ? '中文标题候选' : '展示标题候选'
-  }
-  if (tendency === 'original') {
-    return '原文标题候选'
-  }
-  return '其他标题候选'
-}
-
-function releaseSortFocus(indexInTendency: number) {
-  if (indexInTendency === 0) {
-    return '容量优先'
-  }
-  if (indexInTendency === 1) {
-    return '做种优先'
-  }
-  return '综合排序'
-}
-
-function buildReleaseCandidateReasons(selection: AutoReleaseConfirmation) {
-  const tendencyCounts: Record<ReleaseTitleTendency, number> = {
-    display: 0,
-    original: 0,
-    identifier: 0,
-  }
-
-  return selection.releases.map((release) => {
-    const tendency = getReleaseTitleTendency(release, selection.item)
-    const indexInTendency = tendencyCounts[tendency]
-    tendencyCounts[tendency] += 1
-
-    const tendencyLabel = releaseTendencyLabel(tendency, selection.item)
-    const sortFocus = release.size === null || release.seeders === null ? '候选参考' : releaseSortFocus(indexInTendency)
-    const size = formatReleaseSize(release)
-    const seeders = release.seeders ?? '未知'
-
-    return {
-      tendencyLabel,
-      sortFocus,
-      badge: `${tendencyLabel} · ${sortFocus}`,
-      detail: `${sortFocus}：${size}，做种 ${seeders}`,
-    }
-  })
-}
-
-function releaseCandidateKey(release: ProwlarrRelease, index: number) {
-  return `${index}:${release.indexer_id}:${release.download_ref}:${release.title}`
-}
-
-function formatSeasonLabel(seasonNumber: number) {
-  return `S${String(seasonNumber).padStart(2, '0')}`
-}
-
-
-
 
 function createInitialSearchState(): ResourceSearchState {
   return {
@@ -1071,17 +934,7 @@ export function ResourceSearchPage() {
             original_title: item.original_title,
             year: item.year as number,
             quality: qualityTag,
-          }, controller.signal).then((data) => {
-            const release = data.item
-            return {
-              release,
-              releases: data.items,
-              query: data.query,
-              comparison: data.comparison,
-              selectedQualityTag: data.selected_quality ?? qualityTag,
-              searchLanguage: getItemSearchLanguage(item),
-            }
-          })
+          }, controller.signal)
         : seriesItem
           ? recommendSeriesRelease({
               tvdb_id: seriesItem.tvdb_id,
@@ -1091,17 +944,7 @@ export function ResourceSearchPage() {
               original_title: seriesItem.original_title,
               season_number: seasonNumber ?? 1,
               quality: qualityTag,
-            }, controller.signal).then((data) => {
-              const release = data.item
-              return {
-                release,
-                releases: data.items,
-                query: data.query,
-                comparison: data.comparison,
-                selectedQualityTag: data.selected_quality ?? qualityTag,
-                searchLanguage: getItemSearchLanguage(seriesItem),
-              }
-            })
+            }, controller.signal)
           : Promise.reject(
               new Error(
                 isAnimeSeasonIngest
@@ -1118,7 +961,7 @@ export function ResourceSearchPage() {
     }).catch(() => null)
 
     void Promise.all([releaseRequest, presenceRequest])
-      .then(([{ release, releases, query, comparison, selectedQualityTag, searchLanguage }, libraryPresence]) => {
+      .then(([{ items: releases, comparison, query }, libraryPresence]) => {
         if (controller.signal.aborted || latestRequestIdRef.current !== searchSessionId) {
           return
         }
@@ -1136,13 +979,10 @@ export function ResourceSearchPage() {
           mediaType,
           taskProductType: mediaType === 'series' ? taskProductType : null,
           qualityTag,
-          selectedQualityTag,
           seasonNumber: mediaType === 'series' ? seasonNumber : null,
-          release,
           releases,
-          query,
+          aliases: query.split(' / '),
           comparison,
-          searchLanguage,
           libraryPresence,
           isSubmitting: false,
         })
@@ -1237,8 +1077,6 @@ export function ResourceSearchPage() {
           return
         }
 
-        const release = data.item
-
         setMediaIngestStates((currentStates) => ({
           ...currentStates,
           [selection.itemKey]: {
@@ -1248,12 +1086,10 @@ export function ResourceSearchPage() {
         }))
         setAutoReleaseConfirmation({
           ...selection,
-          release,
+          aliases: data.query.split(' / '),
           releases: data.items,
-          query: data.query,
           comparison: data.comparison,
-          selectedQualityTag:
-            data.selected_quality ?? selection.qualityTag,
+          submitError: undefined,
           isSubmitting: false,
         })
       })
@@ -1279,31 +1115,11 @@ export function ResourceSearchPage() {
       })
   }
 
-  function handleSelectAutoReleaseCandidate(release: ProwlarrRelease) {
-    if (!autoReleaseConfirmation || autoReleaseConfirmation.isSubmitting) {
-      return
-    }
-    if (isReleaseSelectionDisabled(release, true)) return
-
-    setAutoReleaseConfirmation({
-      ...autoReleaseConfirmation,
-      release,
-    })
-  }
-
-  function handleConfirmAutoRelease() {
-    if (!autoReleaseConfirmation || autoReleaseConfirmation.isSubmitting) {
-      return
-    }
-
+  function handleConfirmAutoRelease(release: ProwlarrRelease, matches: EpisodeMatches) {
+    if (!autoReleaseConfirmation || autoReleaseConfirmation.isSubmitting) return
     const selection = autoReleaseConfirmation
-    const release = selection.release
     if (selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled)) return
-    if (!release || isReleaseSelectionDisabled(release, true)) return
-    const acceptUnverifiedRisk = requiresUnverifiedRisk(release)
-    if (acceptUnverifiedRisk && !window.confirm(unverifiedReleaseWarning)) return
     const commonPayload = {
-      ...(acceptUnverifiedRisk ? { accept_unverified_risk: true } : {}),
       title: selection.item.title,
       original_title: selection.item.original_title,
       tmdb_id: selection.item.tmdb_id,
@@ -1325,10 +1141,11 @@ export function ResourceSearchPage() {
         : createSeriesReleaseOpenListIngest({
             ...commonPayload,
             season_number: selection.seasonNumber ?? 1,
+            episode_matches: matches,
             task_product_type: selection.taskProductType ?? 'SERIES',
           })
 
-    setAutoReleaseConfirmation({ ...selection, isSubmitting: true })
+    setAutoReleaseConfirmation({ ...selection, submitError: undefined, isSubmitting: true })
     setMediaIngestStates((currentStates) => ({
       ...currentStates,
       [selection.itemKey]: {
@@ -1354,7 +1171,6 @@ export function ResourceSearchPage() {
         navigate(getTaskRoute(selection.mediaType, task.id))
       })
       .catch((error) => {
-        activeMediaIngestKeysRef.current.delete(selection.itemKey)
         const message =
           error instanceof Error && error.message.trim()
             ? error.message.trim()
@@ -1367,8 +1183,8 @@ export function ResourceSearchPage() {
             message,
           },
         }))
-        setAutoReleaseConfirmation(null)
-        setToastMessage(message)
+        setAutoReleaseConfirmation(current => current?.itemKey === selection.itemKey
+          ? { ...current, isSubmitting: false, submitError: { ref: release.download_ref, message } } : current)
       })
   }
 
@@ -1589,156 +1405,46 @@ export function ResourceSearchPage() {
     }
 
     const selection = autoReleaseConfirmation
-    const release = selection.release
-    const candidateReasons = buildReleaseCandidateReasons(selection)
-    const hasMultipleCandidates = selection.releases.length > 1
-    const hasQualityFallback = selection.selectedQualityTag !== selection.qualityTag
-    const hasQualityUpgrade = parseInt(selection.selectedQualityTag) > parseInt(selection.qualityTag)
-    const selectedSeasonLabel =
-      selection.mediaType === 'series' &&
-      typeof selection.seasonNumber === 'number'
-        ? formatSeasonLabel(selection.seasonNumber)
-        : null
-
-
+    const expected = selection.releases.find(item => item.evidence?.inventory?.expected)?.evidence?.inventory?.expected
     return (
       <div className="fixed inset-0 z-40 flex items-center justify-center overflow-hidden bg-slate-950/40 px-3 py-3 backdrop-blur-sm sm:px-4 sm:py-8">
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-2xl bg-white p-4 shadow-[0_24px_70px_rgba(15,23,42,0.22)] sm:max-h-[calc(100dvh-4rem)] sm:p-6"
-        >
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
-                自动匹配资源
-              </p>
-              <h2 className="mt-2 text-xl font-semibold text-slate-950">
-                {hasMultipleCandidates ? '选择推荐发布入库' : '确认使用该发布入库？'}
-              </h2>
-
-            </div>
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-              {selection.mediaType === 'movie'
-                ? '电影'
-                : selection.taskProductType === 'ANIME'
-                  ? '动漫整季'
-                  : '剧集'}{' '}
-              ·{' '}
-              {hasQualityFallback
-                ? `${selection.qualityTag} → ${selection.selectedQualityTag}`
-                : selection.qualityTag}
-              {selectedSeasonLabel ? ` · ${selectedSeasonLabel}` : ''}
-              {hasMultipleCandidates ? ` · ${selection.releases.length} 个候选` : ''}
-            </span>
+        <div role="dialog" aria-modal="true" aria-label="资源选择"
+          className="max-h-[calc(100dvh-1.5rem)] w-full max-w-[856px] overflow-y-auto overscroll-contain rounded-2xl bg-card p-3 shadow-2xl sm:max-h-[calc(100dvh-4rem)] sm:p-[18px]">
+          <div className="release-picker">
+            <header className="line">
+              <div><h1>{selection.item.title} <small>{selection.item.year}</small></h1>
+                <div className="sub">{selection.seasonNumber != null && <>第 {selection.seasonNumber} 季 · {expected && <>共 {expected} 集 · </>}</>}目标 {selection.qualityTag}</div>
+              </div>
+              <div className="row shrink-0">
+                <button className="sub" disabled={selection.isSubmitting} onClick={handleRefreshAutoReleaseRecommendation}><RefreshCw className="inline-block" /> 刷新</button>
+                <button className="sub" disabled={selection.isSubmitting} onClick={handleCancelAutoReleaseConfirmation}>关闭</button>
+              </div>
+            </header>
           </div>
-
-          <ReleaseComparisonProgress key={selection.comparison?.id ?? selection.itemKey} comparison={selection.comparison} items={selection.releases} disabled={selection.isSubmitting} onUpdate={(data) => setAutoReleaseConfirmation(current => {
-            if (!current || current.comparison?.id !== data.comparison?.id) return current
-            const previousChoice = current.release && data.items.find(item => item.download_ref === current.release?.download_ref)
-            return { ...current, releases: data.items, comparison: data.comparison, query: data.query, release: previousChoice && !isReleaseSelectionDisabled(previousChoice, true) ? previousChoice : data.items.find(item => item.download_ref === data.comparison?.recommended_ref && !isReleaseSelectionDisabled(item)) ?? null }
-          })} />
-          {!release && <p role="status" className="mt-3 text-sm text-slate-600">当前没有选中的可用推荐；可等待比较、明确续查或手工选择候选。这不代表没有资源。</p>}
+          <ReleaseComparisonProgress key={selection.comparison?.id ?? selection.itemKey} comparison={selection.comparison} items={selection.releases}
+            disabled={selection.isSubmitting} onUpdate={data => setAutoReleaseConfirmation(current => {
+              if (!current || current.comparison?.id !== data.comparison?.id) return current
+              return { ...current, releases: data.items, comparison: data.comparison }
+            })} />
           {selection.libraryPresence?.replacement_conflict ? (
             <p role="alert" className="mt-5 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{selection.libraryPresence.replacement_conflict}</p>
           ) : selection.libraryPresence?.exists ? (
-            <div className="mt-5 rounded-xl bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-700">
+            <div className="mb-3 text-xs text-slate-600">
               Emby 媒体库中已存在
               {selection.mediaType === 'series' && selection.seasonNumber
                 ? `《${selection.libraryPresence.matched_title || selection.item.title}》第 ${selection.seasonNumber} 季`
                 : `《${selection.libraryPresence.matched_title || selection.item.title}》`}
               {selection.libraryPresence.manual_replacement_enabled
-                ? `。同盘旧版会保留，下载到暂存目录后，可在任务详情中选择${selection.mediaType === 'series' ? '整季替换，缺集时还需再次确认' : '整部电影替换'}。`
+                ? `。新版先下载到暂存目录，旧版保留。可在任务详情选择${selection.mediaType === 'series' ? '整季替换，缺集时还需再次确认' : '整部电影替换'}。`
                 : '，当前不允许重复入库。'}
             </div>
           ) : null}
 
-          {hasQualityFallback ? (
-            <div className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-700">
-              {hasQualityUpgrade
-                ? `已升至${selection.selectedQualityTag === '2160p' ? '4K' : '1080p'}`
-                : <>未找到符合条件的 {selection.qualityTag} 资源，已在本次搜索结果中自动回退至 {selection.selectedQualityTag}。请确认后再入库。</>}
-            </div>
-          ) : null}
-
-          <div className="mt-5 space-y-3">
-            {selection.releases.map((candidate, index) => {
-              const isSelected = candidate.download_ref === release?.download_ref
-              const candidateReason = candidateReasons[index]
-              return (
-                <div key={releaseCandidateKey(candidate, index)} className="min-w-0">
-                  <button
-                    type="button"
-                    disabled={selection.isSubmitting || isReleaseSelectionDisabled(candidate, true)}
-                    aria-pressed={isSelected}
-                    onClick={() => handleSelectAutoReleaseCandidate(candidate)}
-                    className={cn(
-                      'w-full rounded-xl border px-4 py-4 text-left transition',
-                      isSelected
-                        ? 'border-slate-950 bg-slate-100'
-                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50',
-                    )}
-                  >
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <p className="break-words text-sm font-semibold leading-6 text-slate-950">
-                        {candidate.title}
-                      </p>
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <ReleaseReviewBadges release={candidate} seasonNumber={selection.seasonNumber} hasComparison={!!selection.comparison} />
-                      {!selection.comparison && !candidate.evidence && <ReleaseEpisodeCoverage release={candidate} tmdbId={selection.item.tmdb_id} seasonNumber={selection.mediaType === 'series' ? selection.seasonNumber : null} />}
-                    </div>
-                  </button>
-                  <div className="px-4">
-                    <ReleaseReviewDetails release={candidate} seasonNumber={selection.seasonNumber} hasComparison={!!selection.comparison}>
-                      {!selection.comparison && <p>推荐依据：{candidateReason.badge} · {candidateReason.detail}</p>}
-                      {!candidate.match_query && selection.query && <p>搜索词：{selection.query}</p>}
-                      <p>入库后可通过字幕上传补充中文字幕。</p>
-                    </ReleaseReviewDetails>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-
-          <div className="mt-6 flex items-center gap-3">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={selection.isSubmitting}
-              onClick={handleRefreshAutoReleaseRecommendation}
-              className="mr-auto text-slate-500 shadow-none hover:text-slate-950"
-            >
-              <RefreshCw className="h-4 w-4" />
-              刷新推荐
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={selection.isSubmitting}
-              onClick={handleCancelAutoReleaseConfirmation}
-              className="rounded-xl border-slate-200 shadow-none"
-            >
-              取消
-            </Button>
-            <Button
-              type="button"
-              disabled={
-                selection.isSubmitting || isReleaseSelectionDisabled(release, true) ||
-                Boolean(selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled))
-              }
-              onClick={handleConfirmAutoRelease}
-              className="rounded-xl bg-slate-950 text-white shadow-none hover:bg-slate-800"
-            >
-              {selection.isSubmitting
-                ? '正在创建任务…'
-                : selection.libraryPresence?.replacement_conflict ? '暂不可下载'
-                : selection.libraryPresence?.exists
-                  ? selection.libraryPresence.manual_replacement_enabled ? '继续下载新资源' : '媒体已存在，禁止入库'
-                  : '确认入库'}
-            </Button>
-          </div>
+          <ReleasePicker key={selection.comparison?.id ?? selection.itemKey} items={selection.releases} aliases={selection.aliases}
+            title={selection.item.title} original={selection.item.original_title} season={selection.seasonNumber}
+            busy={selection.isSubmitting} error={selection.submitError} replacement={selection.libraryPresence?.exists}
+            disabled={Boolean(selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled))}
+            onSubmit={handleConfirmAutoRelease} />
         </div>
       </div>
     )

@@ -81,7 +81,7 @@ test('comparison API preserves nullable recommendations, exact routes, signals a
     assert.match(markup, /比较已暂停/)
     assert.match(markup, /已查 2 · 待查 3/)
     assert.match(markup, /继续比较/)
-    assert.match(markup, /搜索快照/)
+    assert.doesNotMatch(markup, /搜索快照|当前推荐/)
 
     t.mock.timers.enable({ apis: ['setTimeout'] })
     let reads = 0

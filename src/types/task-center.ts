@@ -205,6 +205,7 @@ export type OpenListManualMagnetRetryResult = {
 }
 
 export type OpenListReleaseRetryContext = {
+  tmdb_id: number | null
   task_type: 'MOVIE' | 'SERIES' | 'ANIME'
   task_id: string
   product_type: 'MOVIE' | 'SERIES' | 'ANIME'

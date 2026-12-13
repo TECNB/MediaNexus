@@ -145,7 +145,18 @@ export type CreateSeriesOpenListIngestPayload = {
   tmdb_id: number | null
 }
 
+export type ReleaseFile = {
+  path: string
+  bytes: number
+  kind: 'VIDEO' | 'SUBTITLE' | 'DISCARD' | 'UNKNOWN'
+  episode: number | null
+  reason: string
+  key: string | null
+}
+export type EpisodeMatches = Record<string, number>
+
 export type ReleaseEvidence = {
+  inventory?: { expected: number | null; titles: string[]; files: ReleaseFile[] } | null
   status: 'RECOMMENDABLE' | 'NEEDS_PROCESSING' | 'UNSUITABLE' | 'UNVERIFIED'
   reason: string
   total_bytes: number | null
@@ -340,6 +351,7 @@ export type CreateMovieReleaseOpenListIngestPayload =
 
 export type CreateSeriesReleaseOpenListIngestPayload =
   SelectedReleasePayload & {
+    episode_matches?: EpisodeMatches
     season_number: number
     task_product_type?: 'SERIES' | 'ANIME'
   }

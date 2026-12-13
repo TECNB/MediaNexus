@@ -300,6 +300,7 @@ export async function retryOpenListWithSelectedRelease(
   taskId: string,
   release: OpenListReleaseRetryPayload,
   acceptUnverifiedRisk = false,
+  matches?: Record<string, number>,
 ): Promise<OpenListManualMagnetRetryResult> {
   try {
     const response = await javaApiClient.post<
@@ -310,6 +311,7 @@ export async function retryOpenListWithSelectedRelease(
       )}/${encodeURIComponent(taskId)}/release-retries`,
       {
         ...(acceptUnverifiedRisk ? { accept_unverified_risk: true } : {}),
+        episode_matches: matches,
         release_title: release.title,
         indexer: release.indexer,
         size: release.size,

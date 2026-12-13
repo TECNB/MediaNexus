@@ -1,3 +1,5 @@
+import { ReleasePicker } from '@/components/resources/release-picker'
+import type { EpisodeMatches } from '@/types/resources'
 import { formatSizeBytes } from '@/lib/release-size'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -129,7 +131,7 @@ function retryContextPageState(
     year: context.year,
     overview: '',
     poster: null,
-    tmdb_id: null,
+    tmdb_id: context.tmdb_id,
     imdb_id: null,
     status: null,
   }
@@ -246,6 +248,7 @@ export function ResourcePublishPage() {
   })
   const [submitState, setSubmitState] = useState<{
     keys: string[]
+    failedRef?: string
     message: string | null
   }>({
     keys: [],
@@ -563,7 +566,7 @@ export function ResourcePublishPage() {
       })
   }
 
-  async function handleSubmit(release: ProwlarrRelease, key: string) {
+  async function handleSubmit(release: ProwlarrRelease, key: string, matches?: EpisodeMatches) {
     if (mediaType !== 'movie' && mediaType !== 'series') {
       return
     }
@@ -628,6 +631,7 @@ export function ResourcePublishPage() {
           retryContextState.context.task_id,
           release,
           acceptUnverifiedRisk,
+          activeMediaType === 'series' ? matches : undefined,
         ).then((task) => task.detail_path)
       : activeMediaType === 'movie'
         ? createMovieReleaseOpenListIngest({
@@ -637,6 +641,7 @@ export function ResourcePublishPage() {
         : createSeriesReleaseOpenListIngest({
             ...commonPayload,
             season_number: seasonNumber,
+            episode_matches: matches,
             task_product_type: pageState?.taskProductType ?? 'SERIES',
           }).then((task) => getTaskRoute(activeMediaType, task.id))
 
@@ -645,6 +650,7 @@ export function ResourcePublishPage() {
       .catch((error) => {
         setSubmitState((current) => ({
           keys: current.keys.filter((itemKey) => itemKey !== key),
+          failedRef: release.download_ref,
           message:
             error instanceof Error && error.message.trim()
               ? error.message.trim()
@@ -816,7 +822,7 @@ export function ResourcePublishPage() {
           </div>
         </div>
         <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-500">
-          <span>查询：{loadState.query || '正在生成查询'}</span>
+          <span>共 {loadState.items.length} 个资源</span>
           <button
             type="button"
             onClick={() => {
@@ -845,6 +851,11 @@ export function ResourcePublishPage() {
           <p className="mt-4 font-semibold text-slate-950">加载失败</p>
           <p className="mt-2 text-sm text-slate-500">{loadState.message}</p>
         </div>
+      ) : retryContextState.context?.task_type !== 'ANIME' && !pageState.bgmOperation ? (
+        <ReleasePicker key={loadState.comparison?.id ?? seasonNumber} items={filteredItems} aliases={loadState.query.split(' / ')}
+          title={item.title} original={item.original_title} season={mediaType === 'series' ? seasonNumber : null}
+          busy={submitState.keys.length > 0} error={submitState.failedRef && submitState.message ? { ref: submitState.failedRef, message: submitState.message } : null}
+          onSubmit={(release, matches) => void handleSubmit(release, release.download_ref, matches)} />
       ) : filteredItems.length === 0 ? (
         <div className="rounded-lg bg-white px-8 py-14 text-center">
           <Database className="mx-auto h-8 w-8 text-slate-300" />
@@ -910,7 +921,7 @@ export function ResourcePublishPage() {
         </div>
       )}
 
-      {submitState.message ? (
+      {submitState.message && (retryContextState.context?.task_type === 'ANIME' || pageState.bgmOperation) ? (
         <p className="rounded-lg bg-rose-50 px-4 py-3 text-sm font-medium text-rose-600">
           {submitState.message}
         </p>
