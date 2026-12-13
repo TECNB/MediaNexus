@@ -28,6 +28,11 @@ export type AnimeFollowSubscriptionResult = {
 export type AnimeFollowStatus = 'PAUSED' | 'COMPLETE' | 'WAITING_FIRST' | 'TRACKING' | 'STALE'
 
 export type AnimeFollowEpisode = {
+  current_attempt?: boolean
+  rule_id?: string
+  task_created_at?: string | null
+  source?: 'BACKFILL' | 'AUTO'
+  source_group?: string | null
   task_id: string | null
   episode: number
   first_received_at: string | null
@@ -70,6 +75,7 @@ export type AnimeFollowSubscription = {
   last_progress_at?: string | null
   waiting_since?: string | null
   sources?: AnimeFollowSource[]
+  library_sources?: Array<{ episode: number; source: 'MANUAL' | 'SEASON'; task_id: string }>
   rule_id: number
   title: string
   season: number

@@ -80,3 +80,58 @@ test('card counts only verified library episodes and keeps migration and catalog
   assert.equal(state.inventoryLabel({ ...legacy, total_basis: 'MIGRATION', inventory: { status: 'VERIFIED', episodes: [10] } }), '已收录 1 集 · 最高 E10')
   assert.equal(state.isSuspectedStale(subscription({ last_received_at: generatedAt, last_progress_at: '2026-11-29T15:20:00+08:00' }), generatedAt), true)
 })
+
+test('Shanghai Sunday stays in its natural week and all seven days starts with only tracking seasons', () => {
+  const rows = Array.from({ length: 108 }, (_, n) => subscription({
+    rule_id: n, current_enabled: n < 30, status: n < 30 ? 'TRACKING' : 'PAUSED',
+    air_weekday: n < 9 ? n % 7 + 1 : null, group: n % 2 ? '甲组' : '乙组',
+  }))
+  const week = state.shanghaiWeek('2026-12-12T18:00:00Z')
+  assert.equal(week.today, 7)
+  assert.equal(week.dates[1], '12-07')
+  assert.equal(week.dates[7], '12-13')
+  const view = state.followCalendar(rows, generatedAt, 'TRACKING', '', 'ALL')
+  assert.equal(view.total, 30)
+  assert.equal(view.counts.UNKNOWN, 21)
+  assert.equal(view.groups[0].day, 7)
+  assert.equal(view.groups.at(-1).day, 'UNKNOWN')
+  assert.equal(view.groups.slice(0, -1).reduce((sum, group) => sum + group.items.length, 0), 9)
+  const narrowed = state.followCalendar(rows, generatedAt, 'TRACKING', '甲组', 2)
+  assert.equal(narrowed.total, 15)
+  assert.equal(narrowed.counts.UNKNOWN, 11)
+  assert.equal(narrowed.groups.length, 1)
+  assert.equal(narrowed.groups[0].items.length, 1)
+  assert.equal(state.followCalendar(rows, generatedAt, 'PAUSED', '', 'ALL').total, 78)
+})
+
+test('original attempts stay linked while current issues, transfers and stock use separate evidence', () => {
+  const item = subscription({ inventory: { status: 'VERIFIED', episodes: [1, 2, 3, 10] },
+    missing_episodes: [9], expected_episodes: [1, 2, 3, 9, 10, 11, 12, 13], upcoming_episodes: [13],
+    library_sources: [{ episode: 2, source: 'MANUAL', task_id: 'manual' }],
+    history: [
+      { task_id: 'interrupted', episode: 10, status: 'INTERRUPTED' },
+      { task_id: 'old', episode: 11, status: 'FAILED', current_attempt: false },
+      { task_id: 'retry', episode: 11, status: 'ORGANIZING' },
+      { task_id: 'other', episode: 12, status: 'DOWNLOADING' },
+      { task_id: 'missing', episode: 9, status: 'SUCCEEDED' },
+      { task_id: 'backfill', episode: 3, status: 'SUCCEEDED', source: 'BACKFILL', source_group: '甲组' },
+    ] })
+  assert.equal(state.followEvents([item]).length, 6)
+  assert.equal(state.taskPath(item.history[0]), '/tasks/anime/interrupted')
+  assert.equal(state.issueReason(item, item.history[0]), null)
+  assert.equal(state.issueReason(item, item.history[1]), null)
+  assert.match(state.issueReason(item, item.history[4]), /核查交付/)
+  assert.equal(state.followMetrics([item], 7).ACTIVE, 2)
+  assert.equal(state.followMetrics([item], 7).ATTENTION, 1)
+  assert.equal(state.followMetrics([item], 7).GAPS, 1)
+  assert.equal(state.followMetrics([item], 7).TODAY, 1)
+  const rows = state.episodeProgress(item)
+  assert.equal(rows.find(r => r.episode === 10).source, '媒体库已有')
+  assert.equal(rows.find(r => r.episode === 2).source, '手动')
+  assert.equal(rows.find(r => r.episode === 3).source, '补集 · 甲组')
+  assert.equal(rows.find(r => r.episode === 9).status, '待核实')
+  assert.equal(rows.find(r => r.episode === 11).status, '处理中')
+  assert.equal(rows.find(r => r.episode === 13).status, '待播')
+  assert.equal(state.issueReason(subscription(), item.history[4]), null)
+  assert.equal(state.taskLabel({ status: 'FAILED', stage: 'failed' }), '失败')
+})

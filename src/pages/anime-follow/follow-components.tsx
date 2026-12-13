@@ -3,8 +3,8 @@ import { X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import type { AnimeFollowEpisode, AnimeFollowSubscription } from '@/types/anime-follow'
-import { episodeLabel, formatAirTime, formatDelay, formatFollowTime, stageCopy, taskPath, taskStatusCopy } from './follow-state'
+import type { AnimeFollowEpisode, AnimeFollowSource, AnimeFollowSubscription } from '@/types/anime-follow'
+import { episodeLabel, episodeProgress, formatFollowTime, inventoryLabel, sourceLabel, taskLabel, taskPath } from './follow-state'
 
 export function FollowPoster({ cover, fallbacks = [], title, small = false }: { cover: string | null; fallbacks?: Array<string | null>; title: string; small?: boolean }) {
   const [failed, setFailed] = useState<string[]>([])
@@ -38,31 +38,73 @@ export function FollowModal({ title, description, onClose, children }: { title: 
   </dialog>
 }
 
-export function FollowTimes({ airedAt, airDate, receivedAt, delay }: { airedAt: string | null; airDate: string | null; receivedAt: string | null; delay: number | null }) {
-  return <div className="space-y-2 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs">
-    <dl className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
-      <div><dt className="text-slate-500">实际播出</dt><dd className="mt-1 break-words font-medium leading-5 text-slate-700">{formatAirTime(airedAt, airDate)}</dd></div>
-      <div><dt className="text-slate-500">首次收种</dt><dd className="mt-1 break-words font-medium leading-5 text-slate-700">{formatFollowTime(receivedAt)}</dd></div>
-    </dl>
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-slate-200 pt-2"><span className="text-slate-500">收种延迟</span><span className={cn('rounded-md px-2 py-1 font-medium', delay === null ? 'bg-slate-200/70 text-slate-600' : 'bg-amber-50 text-amber-800')}>{formatDelay(delay)}</span></div>
-  </div>
-}
-
 export function FollowTaskLink({ event }: { event: AnimeFollowEpisode }) {
   const path = taskPath(event)
-  return path ? <Button asChild variant="outline" className="h-11 shrink-0 rounded-lg"><Link to={path}>任务中心 →</Link></Button> : <span className="text-xs text-slate-500">任务关联缺失</span>
+  return path ? <Button asChild variant="outline" className="h-11 shrink-0 rounded-lg"><Link to={path}>查看任务 →</Link></Button> : <span className="text-xs text-slate-500">任务关联缺失</span>
 }
 
-export function FollowHistory({ subscription, onClose }: { subscription: AnimeFollowSubscription; onClose: () => void }) {
-  const history = [...subscription.history].sort((a, b) => b.episode - a.episode)
-  return <FollowModal title={`更新记录 · ${subscription.title}`} description="播出、首次收种和入库分别记录；首次收种时间不会因任务重试刷新。" onClose={onClose}>
-    <p className="mb-4 text-sm text-slate-500">第 {subscription.season} 季 · {subscription.group || '字幕组未知'} · {subscription.binding_status === 'BOUND' ? '已绑定' : '未绑定'} · 当前{subscription.current_enabled ? '启用' : '停用'}</p>
-    {!history.length ? <p className="py-10 text-center text-sm text-slate-500">暂无更新记录，历史入库情况未知。</p> : <ol className="space-y-4">{history.map((event, index) => <li key={`${event.task_id ?? event.episode}:${index}`} className="space-y-3 rounded-xl border border-slate-200 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">第 {event.episode} 集 · {episodeLabel(event.episode)}</h3><span className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium">{taskStatusCopy[event.status] ?? event.status}</span></div>
-      {event.release_title && <p className="break-words text-xs leading-5 text-slate-500">{event.release_title}</p>}
-      <FollowTimes airedAt={event.aired_at} airDate={event.air_date} receivedAt={event.first_received_at} delay={event.delay_minutes} />
-      {event.error_message && <p role="status" className="break-words text-sm text-rose-700">{event.error_message}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs leading-5 text-slate-500">{stageCopy[event.stage ?? ''] ?? event.stage ?? '阶段未知'}{event.finished_at && ` · 结束 ${formatFollowTime(event.finished_at)}`}</p><FollowTaskLink event={event} /></div>
-    </li>)}</ol>}
+export type DetailTab = 'progress' | 'history' | 'subscription'
+const tabs = [
+  ['progress', '剧集进度'], ['history', '追更记录'], ['subscription', '订阅信息'],
+] as const
+
+type DetailProps = {
+  subscription: AnimeFollowSubscription
+  initialTab?: DetailTab
+  selectedRule?: number
+  onClose: () => void
+  onRss: (source: AnimeFollowSource) => void
+  backfill?: ReactNode
+  subscriptionActions?: (source: AnimeFollowSource) => ReactNode
+}
+
+export function FollowDetails({ subscription, initialTab = 'progress', selectedRule, onClose, onRss, backfill, subscriptionActions }: DetailProps) {
+  const [tab, setTab] = useState<DetailTab>(initialTab)
+  const progress = episodeProgress(subscription)
+  const sources = [...(subscription.sources ?? [subscription])].sort((a, b) =>
+    Number(b.rule_id === selectedRule) - Number(a.rule_id === selectedRule))
+  return <FollowModal title={subscription.title} description={`第 ${subscription.season} 季 · ${inventoryLabel(subscription)}`} onClose={onClose}>
+    <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="追更详情">
+      {tabs.map(([value, label]) => <button key={value} type="button" aria-pressed={tab === value} aria-controls={`detail-${value}`}
+        onClick={() => setTab(value)} className={cn('min-h-11 rounded-lg text-sm font-semibold', tab === value ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-600')}>{label}</button>)}
+    </div>
+    <section id="detail-progress" hidden={tab !== 'progress'} aria-label="剧集进度">
+      {backfill}
+      {subscription.inventory?.checked_at && <p className="my-3 text-xs text-slate-500">库存核查 {formatFollowTime(subscription.inventory.checked_at)}</p>}
+      {!progress.length && <p className="py-6 text-center text-sm text-slate-500">暂无可核实的正片集号</p>}
+      <ol className="divide-y divide-slate-100">{progress.map(row =>
+        <li key={row.episode} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+          <strong className="font-mono">{episodeLabel(row.episode)}</strong>
+          <div className="min-w-0 flex-1 basis-32 break-words">
+            <span className={cn('font-medium', row.status === '已收录' ? 'text-emerald-700' : 'text-slate-700')}>{row.status}</span>
+            {row.source && <span className="ml-2 text-slate-500">{row.source}</span>}
+            {row.event && <p className="text-xs text-slate-500">{taskLabel(row.event)}</p>}
+            {row.issue && <p className="mt-1 text-xs text-amber-800">{row.issue}</p>}
+          </div>
+          {row.path && <Link className="py-3 text-sm font-medium text-sky-800 underline" to={row.path}>查看任务 →</Link>}
+        </li>)}</ol>
+    </section>
+    <section id="detail-history" hidden={tab !== 'history'} aria-label="追更记录">
+      {!subscription.history.length && <p className="py-6 text-center text-sm text-slate-500">暂无本站收种记录</p>}
+      <ol className="space-y-3">{subscription.history.map((event, index) =>
+        <li key={event.task_id ?? index} className="space-y-2 break-words rounded-xl border border-slate-200 p-3 text-sm">
+          <h3 className="font-semibold">{episodeLabel(event.episode)} · {taskLabel(event)}{event.current_attempt === false && ' · 历史尝试'}</h3>
+          <p className="text-xs text-slate-500">{[sourceLabel(event), event.rule_id && `规则 #${event.rule_id}`, event.release_title].filter(Boolean).join(' · ')}</p>
+          <p className="text-xs leading-5 text-slate-600">
+            {event.air_date && `播出日期 ${event.air_date} · `}首次收种 {formatFollowTime(event.first_received_at)}
+            {event.task_created_at && ` · 创建 ${formatFollowTime(event.task_created_at)}`}{event.finished_at && ` · 结束 ${formatFollowTime(event.finished_at)}`}
+          </p>
+          {event.error_message && <p className="text-rose-700">{event.error_message}</p>}
+          <FollowTaskLink event={event} />
+        </li>)}</ol>
+    </section>
+    <section id="detail-subscription" hidden={tab !== 'subscription'} aria-label="订阅信息">
+      <p className="mb-3 text-sm text-slate-500">{subscription.binding_status === 'BOUND' ? '已绑定作品' : '绑定待核实'}{subscription.tmdb_id && ` · TMDB #${subscription.tmdb_id}`}</p>
+      {sources.map(source => <article key={source.rule_id} className="mb-3 space-y-3 rounded-xl border border-slate-200 p-4">
+        <h3 className="text-sm font-semibold">规则 #{source.rule_id} · {source.current_enabled ? '已启用' : '暂停 / 归档'}</h3>
+        <p className="break-words text-sm text-slate-600">{[source.group || '字幕组未知', source.resolution || '清晰度未知', source.subtitle || '字幕未知'].join(' · ')}</p>
+        {subscriptionActions?.(source) ?? <Button type="button" variant="outline" onClick={() => onRss(source)}>替换 RSS</Button>}
+      </article>)}
+    </section>
   </FollowModal>
 }

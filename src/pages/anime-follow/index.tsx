@@ -1,25 +1,33 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { AlertTriangle, CalendarDays, Clock3, Download, Loader2, RefreshCw } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { AlertTriangle, CalendarDays, CalendarCheck, CircleDashed, Download, Loader2, RefreshCw } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { PageContainer } from '@/components/layout/page-container'
 import { Button } from '@/components/ui/button'
 import { getAnimeFollowOverview } from '@/lib/api/anime-follow'
 import { getJavaErrorMessage, isJavaRequestCanceledError } from '@/lib/java-api'
 import { cn } from '@/lib/utils'
-import type { AnimeFollowOverview, AnimeFollowSubscription } from '@/types/anime-follow'
-import { FollowHistory, FollowPoster, FollowTaskLink } from './follow-components'
+import type { AnimeFollowOverview, AnimeFollowSource, AnimeFollowSubscription } from '@/types/anime-follow'
+import { FollowDetails, FollowPoster, FollowTaskLink, type DetailTab } from './follow-components'
 import {
-  FOLLOW_TASKS_PATH, episodeLabel, followEvents, followStatusCopy, formatDelay, formatFollowTime,
-  inventoryLabel, isInProgress, isSuspectedStale, isTracking, matchesFollowFilter, matchesWeekday, needsAttention,
-  stageCopy, taskStatusCopy, type FollowFilter, type WeekdayFilter,
+  FOLLOW_TASKS_PATH, episodeLabel, followCalendar, followEvents, followMetrics, followStatusCopy,
+  formatFollowTime, inventoryLabel, isActiveAttempt, isSuspectedStale, issueReason, taskLabel,
+  type FollowFilter, type WeekdayFilter,
 } from './follow-state'
 import { RssSelectionModal } from './rss-selection-modal'
 
 const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2'
 const filters: Array<[FollowFilter, string]> = [
-  ['ALL', '全部状态'], ['TRACKING', '追踪中'], ['ACTIVE', '下载中 / 异常'], ['STALE', '疑似停更'],
-  ['WAITING_FIRST', '待首次收种'], ['PAUSED', '暂停 / 归档'], ['COMPLETE', '已完结'], ['MISSING', '数据暂缺'],
+  ['TRACKING', '正在追更'], ['WAITING_FIRST', '待首次收种'], ['STALE', '疑似停更'],
+  ['NEEDS_FILL', '待补齐'], ['COMPLETE', '已完结'], ['UNVERIFIED', '完结待核实'], ['PAUSED', '暂停 / 归档'],
+  ['ACTIVE', '下载中'], ['GAPS', '缺集待补'], ['ATTENTION', '异常关注'], ['MISSING', '资料暂缺'],
 ]
+const metrics = [
+  ['TRACKING', '正在追更', '部', CalendarDays, 'bg-sky-50 text-sky-700'],
+  ['TODAY', '今日更新', '部计划', CalendarCheck, 'bg-emerald-50 text-emerald-700'],
+  ['ACTIVE', '下载中', '个任务', Download, 'bg-indigo-50 text-indigo-700'],
+  ['GAPS', '缺集待补', '部', CircleDashed, 'bg-amber-50 text-amber-700'],
+  ['ATTENTION', '异常关注', '部', AlertTriangle, 'bg-rose-50 text-rose-700'],
+] as const
 const days: Array<[WeekdayFilter, string]> = [
   ['ALL', '全部 7 天'], [1, '周一'], [2, '周二'], [3, '周三'], [4, '周四'], [5, '周五'], [6, '周六'], [7, '周日'], ['UNKNOWN', '星期未知'],
 ]
@@ -35,7 +43,8 @@ function tabKeys(event: KeyboardEvent<HTMLDivElement>) {
   tabs[next]?.click()
 }
 
-function SubscriptionCard({ item, stale, onHistory, onRss }: { item: AnimeFollowSubscription; stale: boolean; onHistory: () => void; onRss: () => void }) {
+function SubscriptionCard({ item, stale, generatedAt, onOpen }: { item: AnimeFollowSubscription; stale: boolean; generatedAt: string; onOpen: () => void }) {
+  const waitingDays = item.waiting_since ? Math.floor((Date.parse(generatedAt) - Date.parse(item.waiting_since)) / 86400000) : null
   const badge = item.category && item.category !== 'TRACKING' ? item.category : item.status
   const facts = [
     item.catalog_aired_episode != null && `目录已播至 ${episodeLabel(item.catalog_aired_episode)}`,
@@ -45,10 +54,12 @@ function SubscriptionCard({ item, stale, onHistory, onRss }: { item: AnimeFollow
     item.total_basis === 'MIGRATION' && `迁移记录共 ${item.total_episodes} 集`,
     item.delivered_count != null && `本站任务成功 ${item.delivered_count} 集`,
   ].filter(Boolean)
-  return <article className={cn('flex min-w-0 items-center gap-4 rounded-xl border bg-white p-3.5 shadow-sm transition-colors hover:border-slate-400', stale ? 'border-l-[3px] border-l-rose-600 border-y-slate-200 border-r-slate-200' : 'border-slate-200')}>
+  const issues = item.history.filter(event => issueReason(item, event))
+  const active = item.history.filter(isActiveAttempt)
+  return <article className={cn('relative flex min-w-0 items-center gap-4 rounded-xl border bg-white p-3.5 shadow-sm transition-colors hover:border-slate-400', stale ? 'border-l-[3px] border-l-rose-600 border-y-slate-200 border-r-slate-200' : 'border-slate-200')}>
     <FollowPoster cover={item.cover} fallbacks={[item.migration_cover, item.cover_fallback]} title={item.title} />
     <div className="min-w-0 flex-1 space-y-2">
-      <div className="flex min-w-0 items-start justify-between gap-2"><div className="min-w-0"><h3 className="break-words text-base font-bold leading-5 text-slate-950">{item.title}</h3><p className="mt-1 break-words text-xs leading-5 text-slate-500">第 {item.season} 季 · {[item.group || '字幕组未知', item.resolution, item.subtitle].filter(Boolean).join(' · ')}</p></div><span className={cn('shrink-0 rounded-md px-2 py-1 text-xs font-semibold', stale ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-600')}>{followStatusCopy[badge] ?? badge}</span></div>
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h3 className="break-words text-base font-bold leading-5 text-slate-950">{item.title}</h3><p className="mt-1 break-words text-xs leading-5 text-slate-500">第 {item.season} 季 · {[item.group || '字幕组未知', item.resolution, item.subtitle].filter(Boolean).join(' · ')}</p></div><span className={cn('shrink-0 rounded-md px-2 py-1 text-xs font-semibold', stale ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-600')}>{followStatusCopy[badge] ?? badge}</span></div>
       <div className="space-y-1 break-words text-xs leading-5 text-slate-500">
         <p className={cn('font-semibold', item.inventory?.status === 'VERIFIED' ? 'text-emerald-800' : 'text-amber-800')}>{inventoryLabel(item)}</p>
         {item.inventory?.checked_at && <p>库存核查 {formatFollowTime(item.inventory.checked_at)}</p>}
@@ -56,9 +67,14 @@ function SubscriptionCard({ item, stale, onHistory, onRss }: { item: AnimeFollow
         {!!item.possible_missing_episodes?.length && <p className="text-amber-700">目录已播待核对 {item.possible_missing_episodes.map(episodeLabel).join('、')}</p>}
         {facts.length > 0 && <p>{facts.join(' · ')}</p>}
         {item.received_episode != null && <p>最近收种 {episodeLabel(item.received_episode)} · {formatFollowTime(item.last_received_at)}</p>}
-        {item.status === 'WAITING_FIRST' && <p>{item.waiting_since ? `自本站绑定 ${formatFollowTime(item.waiting_since)} 起等待首次收种` : '等待首次收种 · 起始时间未知'}</p>}
+        {item.status === 'WAITING_FIRST' && <p>{waitingDays !== null && waitingDays >= 0 ? `自本站绑定起已等待 ${waitingDays} 天` : '等待首次收种 · 起始时间未知'}</p>}
       </div>
-      <div className="flex flex-wrap gap-1"><Button type="button" variant="outline" onClick={onHistory} className="h-9 rounded-lg">更新记录</Button><Button type="button" variant="ghost" onClick={onRss} className="h-9 rounded-lg">替换 RSS</Button></div>
+      {issues.map(event => <p key={event.task_id ?? event.episode} className="break-words text-xs text-rose-700">{episodeLabel(event.episode)} · {issueReason(item, event)}</p>)}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={onOpen} aria-label={`查看${item.title}第${item.season}季详情`}
+          className="min-h-11 rounded-lg border border-slate-200 px-3 text-sm font-medium after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-sky-600">查看详情</button>
+        {active.map(event => event.task_id ? <Link key={event.task_id} className="relative z-[1] py-3 text-xs text-sky-800 underline" to={`/tasks/anime/${encodeURIComponent(event.task_id)}`}>{episodeLabel(event.episode)} · {taskLabel(event)}</Link> : <span key={event.episode} className="text-xs text-slate-500">任务关联缺失</span>)}
+      </div>
     </div>
   </article>
 }
@@ -68,14 +84,27 @@ export function AnimeFollowPage() {
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const [day, setDay] = useState<WeekdayFilter>(() => new Date().getDay() || 7)
-  const [filter, setFilter] = useState<FollowFilter>('ALL')
+  const [day, setDay] = useState<WeekdayFilter>('ALL')
+  const [filter, setFilter] = useState<FollowFilter>('TRACKING')
   const [search, setSearch] = useState('')
   const [activityTab, setActivityTab] = useState<'active' | 'history'>('active')
-  const [modal, setModal] = useState<{ kind: 'history' | 'rss'; subscription: AnimeFollowSubscription } | null>(null)
+  const [modal, setModal] = useState<{ rule: number; tab: DetailTab } | null>(null)
+  const [rss, setRss] = useState<AnimeFollowSubscription | null>(null)
+  const [params, setParams] = useSearchParams()
+  const linkedRule = Number(params.get('rule'))
   const [notice, setNotice] = useState<string | null>(null)
   const calendarRef = useRef<HTMLElement>(null)
-  const today = new Date().getDay() || 7
+  const subscriptions = data?.subscriptions ?? []
+  const generatedAt = data?.generated_at ?? ''
+  const selected = modal && subscriptions.find(item => item.rule_id === modal.rule || item.sources?.some(source => source.rule_id === modal.rule))
+
+  useEffect(() => {
+    if (!linkedRule || !data || status !== 'success') return
+    if (data.subscriptions.some(item => item.rule_id === linkedRule || item.sources?.some(source => source.rule_id === linkedRule))) {
+      setModal({ rule: linkedRule, tab: 'subscription' })
+    } else setNotice('未找到对应订阅，请刷新后核对。')
+    setParams(current => { current.delete('rule'); return current }, { replace: true })
+  }, [linkedRule, data, status, setParams])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -93,54 +122,132 @@ export function AnimeFollowPage() {
     return () => controller.abort()
   }, [attempt])
 
-  function applyMetric(next: FollowFilter) {
-    setFilter(next)
-    setDay('ALL')
+  const calendar = followCalendar(subscriptions, generatedAt, filter, search, day)
+  const counts = followMetrics(subscriptions, calendar.today)
+  const events = followEvents(subscriptions)
+  const activeEvents = events.filter(({ subscription, event }) => isActiveAttempt(event) || issueReason(subscription, event))
+  const visibleEvents = activityTab === 'active' ? activeEvents : events
+  const stale = subscriptions.filter(item => isSuspectedStale(item, generatedAt))
+    .sort((a, b) => Date.parse(a.last_progress_at ?? a.last_received_at ?? '') - Date.parse(b.last_progress_at ?? b.last_received_at ?? ''))
+
+  function applyMetric(next: (typeof metrics)[number][0]) {
+    setFilter(next === 'TODAY' ? 'TRACKING' : next)
+    setDay(next === 'TODAY' ? calendar.today : 'ALL')
     setSearch('')
     calendarRef.current?.focus()
-    calendarRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' })
+    calendarRef.current?.scrollIntoView({ block: 'start' })
   }
 
-  const subscriptions = data?.subscriptions ?? []
-  const generatedAt = data?.generated_at ?? ''
-  const stale = subscriptions.filter(item => isSuspectedStale(item, generatedAt)).sort((a, b) => Date.parse(a.last_received_at ?? '') - Date.parse(b.last_received_at ?? ''))
-  const events = followEvents(subscriptions)
-  const activeEvents = events.filter(({ event }) => isInProgress(event.status) || needsAttention(event.status))
-  const historyEvents = events.filter(({ event }) => !isInProgress(event.status))
-  const keyword = search.trim().toLocaleLowerCase()
-  const visible = subscriptions.filter(item => matchesWeekday(item, day) && matchesFollowFilter(item, filter, generatedAt) && (!keyword || `${item.title} ${item.group ?? ''}`.toLocaleLowerCase().includes(keyword)))
-  const metrics = [
-    { label: '追踪中订阅', value: String(subscriptions.filter(isTracking).length), hint: `共 ${subscriptions.length} 条规则 · 显示当前状态`, filter: 'TRACKING' as const, icon: CalendarDays },
-    { label: '下载中与需关注', value: String(activeEvents.length), hint: '逐集任务 · 含等待、下载、整理与异常', filter: 'ACTIVE' as const, icon: Download },
-    { label: '疑似停更 ≥ 7 天', value: String(stale.length), hint: '距上次首次收种满 7 天 · 不自动停用', filter: 'STALE' as const, icon: AlertTriangle },
-    { label: '平均收种延迟', value: data?.average_delay_minutes === null ? '暂无数据' : formatDelay(data?.average_delay_minutes ?? null), hint: '缺精确播出时刻 · 点击查看数据暂缺', filter: 'MISSING' as const, icon: Clock3 },
-  ]
+  function openRss(source: AnimeFollowSource) {
+    if (selected) setRss({ ...selected, ...source })
+  }
 
-  return <div className="mx-auto w-full max-w-7xl"><PageContainer title="动漫追更" description="区分实际播出、首次收种与成功入库；跟踪每集任务，识别满 7 天无新种的疑似停更订阅。" actions={<div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={status === 'loading'} onClick={() => setAttempt(value => value + 1)} className="h-11"><RefreshCw aria-hidden="true" className="mr-2 h-4 w-4" />刷新</Button><Button asChild variant="outline" className="h-11"><Link to={FOLLOW_TASKS_PATH}>前往任务中心 →</Link></Button></div>}>
+  return <div className="mx-auto w-full max-w-7xl">
+    <PageContainer title="动漫追更" description="按北京时间查看本周放送，核对收种记录与媒体库库存。" actions={
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" disabled={status === 'loading'} onClick={() => setAttempt(value => value + 1)} className="h-11"><RefreshCw aria-hidden="true" className="mr-2 h-4 w-4" />刷新</Button>
+        <Button asChild variant="outline" className="h-11"><Link to={FOLLOW_TASKS_PATH}>前往任务中心 →</Link></Button>
+      </div>}>
     {notice && <p role="status" className="break-words rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">{notice}</p>}
     {status === 'loading' && <div role="status" className="flex min-h-64 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-500"><Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" />正在读取追更看板…</div>}
     {status === 'error' && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">{error}<Button type="button" variant="outline" onClick={() => setAttempt(value => value + 1)} className="ml-3 h-11">重试</Button></div>}
     {status === 'success' && data && <>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{metrics.map(({ label, value, hint, filter: target, icon: Icon }, index) => { const tone = [['bg-fuchsia-50 text-fuchsia-700','✦'],['bg-sky-50 text-sky-700','↓'],['bg-rose-50 text-rose-700','!'],['bg-amber-50 text-amber-700','◴']][index]; return <button key={label} type="button" aria-pressed={filter === target && day === 'ALL'} onClick={() => applyMetric(target)} className={cn('flex min-h-28 items-center justify-between gap-4 rounded-xl border bg-white p-4 text-left shadow-sm transition-colors hover:border-slate-400', focus, filter === target && day === 'ALL' ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-200')}><span><span className="block text-sm text-slate-500">{label}</span><span className="mt-2 block text-3xl font-bold tracking-tight text-slate-950">{value}</span><span className="mt-2 block text-xs leading-5 text-slate-400">{hint}</span></span><span className={cn('flex h-16 w-16 shrink-0 items-center justify-center rounded-xl', tone[0])}><Icon aria-hidden="true" className="h-7 w-7" /></span></button> })}</div>
-      <section ref={calendarRef} tabIndex={-1} aria-labelledby="follow-calendar-title" className="rounded-xl border border-slate-200 bg-white p-4 focus:outline-none focus:ring-2 focus:ring-slate-500 sm:p-5">
-        <div className="mb-4 space-y-3"><div><h2 id="follow-calendar-title" className="text-lg font-semibold text-slate-950">本周放送时间带</h2><p className="mt-1 text-sm leading-6 text-slate-500">按星期 Tab 切换查看带封面的追更卡片，点击卡片查看逐集播出、收种与入库时间线。</p></div><div className="flex flex-wrap items-center gap-2"><input id="follow-dashboard-search" aria-label="搜索番剧或字幕组" type="search" placeholder="搜索番剧名或字幕组..." value={search} onChange={event => setSearch(event.target.value)} className={cn('h-11 w-full rounded-lg border border-slate-200 px-3 text-sm sm:w-64', focus)} /><div role="group" aria-label="订阅状态筛选" className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">{filters.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={cn('min-h-9 rounded-md px-3 py-1 text-xs font-semibold', focus, filter === value ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-800')}>{label}</button>)}</div></div></div>
-        <div role="tablist" aria-label="放送星期" onKeyDown={tabKeys} className="flex gap-2 overflow-x-auto border-t border-slate-100 py-4">{days.map(([value, label]) => { const count = subscriptions.filter(item => matchesWeekday(item, value)).length; const activeCount = subscriptions.filter(item => matchesWeekday(item, value) && item.history.some(event => isInProgress(event.status))).length; const staleCount = subscriptions.filter(item => matchesWeekday(item, value) && isSuspectedStale(item, generatedAt)).length; const offset = value === 'ALL' || value === 'UNKNOWN' ? null : (Number(value) - today + 7) % 7; const d = offset === null ? null : new Date(Date.now() + offset * 86400000); const dateLabel = d ? `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''; const summary = value === 'ALL' ? '跨星期汇总' : `${count} 部${activeCount ? ` · ${activeCount} 下载中` : ''}${staleCount ? ` · ${staleCount} 疑似停更` : ''}`; return <button key={value} id={`follow-day-${value}`} type="button" role="tab" aria-selected={day === value} aria-controls="follow-calendar-cards" tabIndex={day === value ? 0 : -1} onClick={() => setDay(value)} className={cn('min-h-[4.75rem] min-w-32 shrink-0 rounded-lg border px-4 py-2 text-left', focus, day === value ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50')}><span className="flex justify-between gap-3 text-sm font-semibold"><span>{label}{value === today ? ' · 今天' : ''}</span><span className="font-mono text-xs opacity-75">{dateLabel || count}</span></span><span className={cn('mt-2 block text-xs', day === value ? 'text-slate-300' : 'text-slate-500')}>{summary}</span></button> })}</div>
-        <div id="follow-calendar-cards" role="tabpanel" aria-labelledby={`follow-day-${day}`} className="mt-4" tabIndex={0}>
-          <p aria-live="polite" className="mb-4 text-xs text-slate-500">显示 {visible.length} / {subscriptions.length} 条订阅</p>
-          {!visible.length ? <div className="py-12 text-center text-sm text-slate-500"><p>{!subscriptions.length ? '暂无追更规则。' : '当前星期或筛选下暂无订阅。'}</p>{subscriptions.length > 0 && <Button type="button" variant="outline" onClick={() => { setDay('ALL'); setFilter('ALL'); setSearch('') }} className="mt-4 h-11">查看全部订阅（含星期未知）</Button>}</div> : <div className="grid gap-4 xl:grid-cols-2">{visible.map(item => <SubscriptionCard key={item.rule_id} item={item} stale={isSuspectedStale(item, generatedAt)} onHistory={() => setModal({ kind: 'history', subscription: item })} onRss={() => setModal({ kind: 'rss', subscription: item })} />)}</div>}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+        {metrics.map(([key, label, unit, Icon, tone]) => <button key={key} type="button" onClick={() => applyMetric(key)}
+          aria-pressed={!search && (key === 'TODAY' ? filter === 'TRACKING' && day === calendar.today : filter === key && day === 'ALL')}
+          className={cn('flex items-center justify-between gap-2 rounded-xl border bg-white p-3 text-left hover:border-slate-400 aria-pressed:border-sky-600 sm:p-4', focus)}>
+          <span className="text-sm text-slate-600">{label}<span className="mt-1 block text-xs">
+            <strong className="mr-1 text-2xl tabular-nums text-slate-950">{counts[key]}</strong>{unit}
+          </span></span>
+          <span className={cn('rounded-xl p-2 sm:p-3', tone)}><Icon className="h-5 w-5" aria-hidden="true" /></span>
+        </button>)}
+      </div>
+      <section ref={calendarRef} tabIndex={-1} aria-labelledby="follow-calendar-title" className="scroll-mt-20 space-y-4 rounded-xl border border-slate-200 bg-white p-3 focus:outline-none sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="follow-calendar-title" className="text-lg font-semibold">本周放送时间带</h2>
+          <input type="search" aria-label="搜索番剧或字幕组" placeholder="搜索番剧名或字幕组" value={search} onChange={event => setSearch(event.target.value)}
+            className={cn('h-11 w-full rounded-lg border border-slate-200 px-3 text-sm sm:w-64', focus)} />
+        </div>
+        <div role="group" aria-label="订阅状态筛选" className="flex flex-wrap gap-1">
+          {filters.map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => { setFilter(value); setDay('ALL') }}
+            className={cn('min-h-10 rounded-lg px-2 text-xs font-medium sm:px-3', focus, filter === value ? 'bg-sky-100 text-sky-900' : 'bg-slate-50 text-slate-600')}>{label}</button>)}
+        </div>
+        <div role="tablist" aria-label="放送星期" onKeyDown={tabKeys} className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 xl:grid-cols-9">
+          {days.map(([value, label]) => <button key={value} id={`follow-day-${value}`} type="button" role="tab" aria-selected={day === value}
+            aria-controls="follow-calendar-cards" tabIndex={day === value ? 0 : -1} onClick={() => setDay(value)}
+            className={cn('min-h-14 rounded-lg border p-1.5 text-left text-xs', focus, day === value ? 'border-slate-900 bg-slate-900 text-white'
+              : value === calendar.today ? 'border-sky-400 bg-sky-50 text-sky-900' : 'border-slate-200 text-slate-700')}>
+            <span className="flex flex-wrap items-center justify-between gap-1 font-semibold">{label}<span>{calendar.counts[value]}</span></span>
+            <span className="mt-1 block opacity-80">{typeof value === 'number' ? `${value === calendar.today ? '今天 ' : ''}${calendar.dates[value]}` : value === 'ALL' ? '含星期未知' : '排期待定'}</span>
+          </button>)}
+        </div>
+        <div id="follow-calendar-cards" role="tabpanel" aria-labelledby={`follow-day-${day}`} className="space-y-4" tabIndex={0}>
+          <p aria-live="polite" className="text-xs text-slate-500">
+            {filters.find(([value]) => value === filter)?.[1]} · 显示 {calendar.counts[day]} / {calendar.total} 部
+            {filter === 'ACTIVE' && ' · 统计按任务计，卡片按作品季合并'}
+            {filter === 'GAPS' && ' · 含在播与完结待补齐的已知缺口'}
+            {filter === 'ATTENTION' && ' · 仅显示仍需核查的任务'}
+          </p>
+          {!calendar.groups.length && <div className="py-10 text-center text-sm text-slate-500">
+            <p>{!subscriptions.length ? '暂无追更规则。' : '当前星期或筛选下暂无订阅。'}</p>
+            {!!subscriptions.length && <Button type="button" variant="outline" onClick={() => applyMetric('TRACKING')} className="mt-4 h-11">返回全部追更</Button>}
+          </div>}
+          {calendar.groups.map(group => <section key={group.day}>
+            <h3 className="mb-2 text-sm font-semibold text-slate-600">{group.day === calendar.today && '今天 · '}{days.find(([value]) => value === group.day)?.[1]} · {group.items.length} 部</h3>
+            <div className="grid gap-4 xl:grid-cols-2">{group.items.map(item =>
+              <SubscriptionCard key={item.rule_id} item={item} generatedAt={generatedAt} stale={isSuspectedStale(item, generatedAt)} onOpen={() => setModal({ tab: 'progress', rule: item.rule_id })} />)}
+            </div>
+          </section>)}
         </div>
       </section>
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" aria-labelledby="follow-activity-title"><h2 id="follow-activity-title" className="text-lg font-semibold text-slate-950">追更下载动态</h2>
-          <div role="tablist" aria-label="追更动态类型" onKeyDown={tabKeys} className="my-4 flex flex-wrap gap-2">{([['active', `下载中 / 异常 (${activeEvents.length})`], ['history', `历史追更记录 (${historyEvents.length})`]] as const).map(([value, label]) => <button key={value} id={`follow-activity-${value}`} type="button" role="tab" aria-selected={activityTab === value} aria-controls="follow-activity-panel" tabIndex={activityTab === value ? 0 : -1} onClick={() => setActivityTab(value)} className={cn('min-h-11 rounded-lg px-3 py-2 text-xs font-semibold', focus, activityTab === value ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600')}>{label}</button>)}</div>
-          <div id="follow-activity-panel" role="tabpanel" aria-labelledby={`follow-activity-${activityTab}`} tabIndex={0} className="max-h-[560px] space-y-3 overflow-y-auto">{(activityTab === 'active' ? activeEvents : historyEvents).length === 0 ? <p className="py-10 text-center text-sm text-slate-500">{activityTab === 'active' ? '暂无下载中或异常任务。' : '暂无历史追更记录。'}</p> : (activityTab === 'active' ? activeEvents : historyEvents).map(({ subscription, event, key }) => <article key={key} className="flex items-start gap-3 rounded-lg border border-slate-100 p-3"><FollowPoster small cover={subscription.cover ?? subscription.migration_cover} fallbacks={[subscription.cover_fallback]} title={subscription.title} /><div className="min-w-0 flex-1"><h3 className="break-words text-sm font-semibold">{subscription.title} · {episodeLabel(event.episode)}</h3><p className={cn('mt-1 text-xs font-medium', needsAttention(event.status) ? 'text-rose-700' : 'text-sky-700')}>{taskStatusCopy[event.status] ?? event.status} · {stageCopy[event.stage ?? ''] ?? event.stage ?? '阶段未知'}</p><p className="mt-2 text-xs leading-5 text-slate-500">首次收种 {formatFollowTime(event.first_received_at)}</p>{event.error_message && <p className="mt-2 break-words text-xs text-rose-700">{event.error_message}</p>}<div className="mt-3 flex flex-wrap gap-2"><FollowTaskLink event={event} /><Button type="button" variant="ghost" className="h-11" onClick={() => setModal({ kind: 'history', subscription })}>更新记录</Button></div></div></article>)}</div>
+        <section className="min-w-0 rounded-xl border bg-white p-4 sm:p-5">
+          <h2 className="text-lg font-semibold">全局追更动态</h2>
+          <div role="group" aria-label="追更动态类型" className="my-3 flex flex-wrap gap-2">
+            {([['active', `下载中 / 异常 (${activeEvents.length})`], ['history', `全部记录 (${events.length})`]] as const).map(([value, label]) =>
+              <button key={value} type="button" aria-pressed={activityTab === value} onClick={() => setActivityTab(value)}
+                className={cn('min-h-11 rounded-lg px-3 py-2 text-xs font-semibold', focus, activityTab === value ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600')}>{label}</button>)}
+          </div>
+          <div className="max-h-[560px] space-y-3 overflow-y-auto">
+            {!visibleEvents.length && <p className="py-8 text-center text-sm text-slate-500">暂无对应任务</p>}
+            {visibleEvents.map(({ subscription, event, key }) => <article key={key} className="flex items-start gap-3 rounded-lg border border-slate-100 p-3">
+              <FollowPoster small cover={subscription.cover ?? subscription.migration_cover} fallbacks={[subscription.cover_fallback]} title={subscription.title} />
+              <div className="min-w-0 flex-1 break-words">
+                <h3 className="text-sm font-semibold">{subscription.title} · S{subscription.season} · {episodeLabel(event.episode)}</h3>
+                <p className="my-1 text-xs text-slate-600">{taskLabel(event)} · {formatFollowTime(event.task_created_at ?? event.first_received_at)}</p>
+                <p className="text-xs text-rose-700">{issueReason(subscription, event) ?? event.error_message}</p>
+                <div className="mt-2 flex flex-wrap gap-2"><FollowTaskLink event={event} />
+                  <Button type="button" variant="ghost" onClick={() => setModal({ tab: 'history', rule: subscription.rule_id })}>追更记录</Button>
+                </div>
+              </div>
+            </article>)}
+          </div>
         </section>
-        <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" aria-labelledby="follow-stale-title"><div className="flex flex-wrap items-center gap-2"><h2 id="follow-stale-title" className="text-lg font-semibold text-slate-950">疑似停更列表</h2><span className="rounded-md bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700">≥ 7 天无新种</span></div><p className="mb-4 mt-2 text-xs leading-5 text-slate-500">仅提醒换源，不自动停用；排除首次无收种、暂停、归档及已完结订阅。</p>
-          <div className="max-h-[560px] space-y-3 overflow-y-auto">{!stale.length ? <p className="py-10 text-center text-sm text-slate-500">暂无疑似停更订阅。</p> : stale.map(item => <article key={item.rule_id} className="flex items-start gap-3 rounded-lg border border-rose-100 p-3"><FollowPoster small cover={item.cover ?? item.migration_cover} fallbacks={[item.cover_fallback]} title={item.title} /><div className="min-w-0 flex-1"><h3 className="break-words text-sm font-semibold">{item.title}</h3><p className="mt-1 text-xs text-slate-500">{item.group || '字幕组未知'} · 第 {item.season} 季</p><p className="mt-2 text-xs leading-5 text-rose-700">已 {Math.floor((Date.parse(generatedAt) - Date.parse(item.last_progress_at ?? item.last_received_at ?? '')) / 86400000)} 天无新种 · 上次推进 {formatFollowTime(item.last_progress_at ?? item.last_received_at)}</p><div className="mt-3 flex flex-wrap gap-2"><Button type="button" variant="outline" className="h-11" onClick={() => setModal({ kind: 'rss', subscription: item })}>替换 RSS</Button><Button type="button" variant="ghost" className="h-11" onClick={() => setModal({ kind: 'history', subscription: item })}>更新记录</Button></div></div></article>)}</div>
+        <section className="min-w-0 rounded-xl border bg-white p-4 sm:p-5">
+          <h2 className="text-lg font-semibold">全局疑似停更 · {stale.length} 部</h2>
+          <p className="my-3 text-xs leading-5 text-slate-500">满 7 天无新集，仅提醒人工核查。补旧集和重试不重置计时。</p>
+          <div className="max-h-[560px] space-y-3 overflow-y-auto">
+            {!stale.length && <p className="py-8 text-center text-sm text-slate-500">暂无疑似停更订阅。</p>}
+            {stale.map(item => <article key={item.rule_id} className="flex items-start gap-3 rounded-lg border border-rose-100 p-3">
+              <FollowPoster small cover={item.cover ?? item.migration_cover} fallbacks={[item.cover_fallback]} title={item.title} />
+              <div className="min-w-0 flex-1 break-words">
+                <h3 className="text-sm font-semibold">{item.title} · 第 {item.season} 季</h3>
+                <p className="mt-1 text-xs text-rose-700">上次推进 {formatFollowTime(item.last_progress_at ?? item.last_received_at)}</p>
+                <Button className="mt-2 h-11" type="button" variant="outline" onClick={() => setModal({ tab: 'subscription', rule: item.rule_id })}>检查订阅</Button>
+              </div>
+            </article>)}
+          </div>
         </section>
       </div>
     </>}
-    {modal?.kind === 'history' && <FollowHistory subscription={modal.subscription} onClose={() => setModal(null)} />}
-    {modal?.kind === 'rss' && <RssSelectionModal key={modal.subscription.rule_id} subscription={modal.subscription} onClose={() => setModal(null)} onConfirmed={result => { setNotice(`「${modal.subscription.title}」的 RSS 已保存。${result.message ?? ''}`); setModal(null); setAttempt(value => value + 1) }} />}
-  </PageContainer></div>
+    {selected && modal && <FollowDetails key={modal.rule} subscription={selected} initialTab={modal.tab} selectedRule={modal.rule}
+      onClose={() => setModal(null)} onRss={openRss} />}
+    {rss && <RssSelectionModal key={rss.rule_id} subscription={rss} onClose={() => setRss(null)} onConfirmed={result => {
+      setNotice(`「${rss.title}」的 RSS 已保存。${result.message ?? ''}`)
+      setRss(null)
+      setModal(null)
+      setAttempt(value => value + 1)
+    }} />}
+    </PageContainer>
+  </div>
 }
