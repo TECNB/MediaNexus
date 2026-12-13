@@ -141,7 +141,7 @@ export type TaskExecutionFile = {
   target_name: string | null
   bytes: number | null
   episode: number | null
-  kind: 'VIDEO' | 'SUBTITLE' | 'DISCARD' | 'UNKNOWN'
+  kind: 'VIDEO' | 'SUBTITLE' | 'RETAIN' | 'DISCARD' | 'UNKNOWN'
   reason: string | null
   mount: TaskFileStatus | null
   strm: TaskFileStatus | null

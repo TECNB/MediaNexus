@@ -57,7 +57,8 @@ function FileList({ row, change, toggle }: {
 }) {
   const [choices, setChoices] = useState<EpisodeMatches>({})
   const problems = row.files.filter(file => file.kind === 'UNKNOWN' && !(file.key && row.matches[file.key]))
-  const matched = row.files.filter(file => !(row.editable && row.selectable && file.kind === 'VIDEO' && row.duplicates.some(([n]) => n === file.episode)) && file.kind !== 'DISCARD' && (file.kind !== 'UNKNOWN' || (file.key && row.matches[file.key])))
+  const matched = row.files.filter(file => !(row.editable && row.selectable && file.kind === 'VIDEO' && row.duplicates.some(([n]) => n === file.episode)) && file.kind !== 'DISCARD' && file.kind !== 'RETAIN' && (file.kind !== 'UNKNOWN' || (file.key && row.matches[file.key])))
+  const retained = row.files.filter(file => file.kind === 'RETAIN')
   const excluded = row.files.filter(file => file.kind === 'DISCARD')
   function fileLine(file: ReleaseFile) {
     const assigned = file.kind === 'UNKNOWN' && file.key && row.matches[file.key]
@@ -97,6 +98,7 @@ function FileList({ row, change, toggle }: {
       <summary>{problems.length ? '其余 ' : ''}{matched.length} 个已匹配文件{toggle && ' · 可选择集数'}</summary>
       <div className="scroll">{matched.map(fileLine)}</div>
     </details> : <div className="scroll">{matched.map(fileLine)}</div>)}
+    {!!retained.length && <details><summary>{retained.length} 个文件留在暂存区，不交付、不删除</summary>{retained.map(fileLine)}</details>}
     {!!excluded.length && <details><summary>{excluded.length} 个已排除附件</summary>{excluded.map(fileLine)}</details>}
   </>
 }

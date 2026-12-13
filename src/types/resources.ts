@@ -148,7 +148,7 @@ export type CreateSeriesOpenListIngestPayload = {
 export type ReleaseFile = {
   path: string
   bytes: number
-  kind: 'VIDEO' | 'SUBTITLE' | 'DISCARD' | 'UNKNOWN'
+  kind: 'VIDEO' | 'SUBTITLE' | 'RETAIN' | 'DISCARD' | 'UNKNOWN'
   episode: number | null
   reason: string
   key: string | null

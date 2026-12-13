@@ -44,7 +44,7 @@ export function Checks({ checks, target, navigate }: {
   </div>
 }
 
-const kinds = { VIDEO: '正片', SUBTITLE: '字幕', DISCARD: '拟清理', UNKNOWN: '未识别' }
+const kinds = { VIDEO: '正片', SUBTITLE: '字幕', RETAIN: '暂存保留', DISCARD: '拟清理', UNKNOWN: '未识别' }
 const lanes = [
   { key: 'mount', label: 'CD2 挂载', verified: '文件已核验', failed: '文件核验失败', pending: '待核验', from: 'T4', to: 'T5' },
   { key: 'strm', label: 'STRM', verified: '指针正确', failed: '指针失败', pending: '待生成', from: 'T5', to: 'T7' },
@@ -87,7 +87,7 @@ export function Files({ execution, target }: { execution?: TaskExecution | null;
   const [filter, setFilter] = useState<FileKind | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   if (!available.length) return <p className="p-4 text-slate-600">暂无文件清单。</p>
-  const kind = filter && available.includes(filter) ? filter : available.find(item => item === target) ?? available[0]
+  const kind = filter && available.includes(filter) ? filter : available.find(item => item === target) ?? (target === 'DISCARD' && available.includes('RETAIN') ? 'RETAIN' : available[0])
   const group = files.filter(file => file.kind === kind)
   const lane = lanes.find(item => item.key === target)
   const issue = lane && (group.find(file => file[lane.key] === 'FAILED') ?? group.find(file => file[lane.key] === 'PENDING'))
