@@ -76,6 +76,14 @@ function Decisions({ detail, busy, decide }: DecisionProps) {
   const confirm = needsAck ? 'CONFIRM_MISSING' : replacement ? 'CONFIRM_REPLACE' : 'CONFIRM_IDENTITY'
   const canChoose = actions.includes(confirm) || actions.includes('REJECT')
   const recovery = actions.filter(action => action === 'RECHECK' || action === 'RESUME' || action === 'REQUEUE')
+  if (actions.includes('CANCEL_DOWNLOAD')) return <div className="mt-3 flex flex-wrap items-center gap-2">
+    {expanded && <p className="w-full text-sm">确认取消这次离线下载？已有文件会保留，任务将停止，不再整理入库。</p>}
+    <button type="button" className={outline} disabled={!!busy} aria-busy={!!busy}
+      onClick={() => expanded ? decide('CANCEL_DOWNLOAD', revision) : setExpanded(true)}>
+      {busy ? '正在取消…' : expanded ? '确认取消下载' : '取消下载'}
+    </button>
+    {expanded && !busy && <button type="button" className={outline} onClick={() => setExpanded(false)}>继续下载</button>}
+  </div>
   if (recovery.length) return <div className="mt-2 flex flex-wrap gap-2">
     {recovery.map(action => <button key={action} className={primary} type="button" disabled={!!busy} onClick={() => decide(action, revision)}>{action === 'RECHECK' ? '核查并继续' : action === 'REQUEUE' ? '原任务重新排队 · 将首次提交下载' : '续接原任务'}</button>)}
   </div>
@@ -178,7 +186,8 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
   const comparing = phase === 'MISSING_CONFIRM' || phase === 'REPLACE_CONFIRM'
   const showMessage = !choosing && (failed || (waiting && !comparing) || rejected || !!detail.pending_explanation)
   const message = [execution?.message, detail.error_message, detail.pending_explanation].filter((value, index, all) => value && all.indexOf(value) === index).join(' · ') || (failed && detail.last_warning_or_error_log?.message)
-  const reason = rejected ? '已按选择停止整理'
+  const reason = detail.status === 'CANCELLED' ? '已取消'
+    : rejected ? '已按选择停止整理'
     : detail.stage === 'delivery_failed' ? '交付失败'
     : detail.status === 'PARTIAL_SUCCESS' ? '部分完成'
     : detail.status === 'INTERRUPTED' ? '执行中断'

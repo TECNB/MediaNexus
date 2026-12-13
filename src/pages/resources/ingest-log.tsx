@@ -43,6 +43,7 @@ const TERMINAL_STATUSES = new Set<MagnetIngestTaskStatus>([
   'PARTIAL_SUCCESS',
   'FAILED',
   'INTERRUPTED',
+  'CANCELLED',
 ])
 
 const taskStatusCopy: Record<MagnetIngestTaskStatus, string> = {
@@ -54,6 +55,7 @@ const taskStatusCopy: Record<MagnetIngestTaskStatus, string> = {
   PARTIAL_SUCCESS: '部分完成',
   FAILED: '失败',
   INTERRUPTED: '已中断',
+  CANCELLED: '已取消',
 }
 
 const dynamicRangeCopy: Record<string, string> = {

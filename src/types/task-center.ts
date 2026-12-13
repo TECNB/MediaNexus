@@ -132,7 +132,7 @@ export type OpenListTaskCenterAttemptChain = {
   attempts: OpenListTaskCenterAttempt[]
 }
 
-export type TaskDecision = 'CONFIRM_IDENTITY' | 'CONFIRM_REPLACE' | 'CONFIRM_MISSING' | 'REJECT' | 'RECHECK' | 'RESUME' | 'REQUEUE'
+export type TaskDecision = 'CONFIRM_IDENTITY' | 'CONFIRM_REPLACE' | 'CONFIRM_MISSING' | 'REJECT' | 'RECHECK' | 'RESUME' | 'REQUEUE' | 'CANCEL_DOWNLOAD'
 export type TaskFileStatus = 'PENDING' | 'UNKNOWN' | 'FAILED' | 'VERIFIED'
 
 export type TaskExecutionFile = {

@@ -61,6 +61,7 @@ export type MagnetIngestTaskStatus =
   | 'PARTIAL_SUCCESS'
   | 'FAILED'
   | 'INTERRUPTED'
+  | 'CANCELLED'
 
 export type AnimeMagnetIngestTaskStatus = MagnetIngestTaskStatus
 

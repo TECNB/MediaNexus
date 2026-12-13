@@ -32,7 +32,8 @@ export function presentation(display: TaskDisplay) {
   const state = states[display?.state] ?? states.ERROR
   const step = stepKeys.indexOf(display?.step as TaskStep)
   const stage = steps[stepKeys[step]] ?? { label: '阶段待核实', icon: CircleHelp }
-  return { ...state, stage, step }
+  const label = display?.state === 'STOPPED' && display.step === 'DOWNLOAD' ? '已取消' : state.label
+  return { ...state, label, stage, step }
 }
 
 const sources: Record<string, string> = {

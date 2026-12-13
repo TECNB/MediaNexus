@@ -347,7 +347,7 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
 
   useEffect(() => {
     if (
-      decision || pageState.status !== 'success' ||
+      decision || pageState.status !== 'success' || pageState.detail?.status === 'CANCELLED' ||
       !(pageState.detail?.is_active || pageState.detail?.logs_has_newer) ||
       !isPageVisible
     ) {
@@ -359,7 +359,7 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
     }, DETAIL_POLL_INTERVAL_MS)
 
     return () => window.clearInterval(intervalId)
-  }, [decision, isPageVisible, loadDetail, pageState.status, pageState.detail?.is_active, pageState.detail?.logs_has_newer])
+  }, [decision, isPageVisible, loadDetail, pageState.status, pageState.detail?.status, pageState.detail?.is_active, pageState.detail?.logs_has_newer])
 
   async function decide(action: TaskDecision, revision: number) {
     const current = detailRef.current
@@ -367,12 +367,20 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
     const controller = new AbortController()
     decisionController.current = controller
     activeLoadControllerRef.current?.abort()
+    activeLoadControllerRef.current = null
     latestLoadRequestIdRef.current++
     setDecision(action)
     setDecisionNotice('')
     try {
       const next = await decideOpenListTask(current.task_type, current.id, action, revision, controller.signal)
       if (controller.signal.aborted) return
+      if (action === 'CANCEL_DOWNLOAD') {
+        if (next.status !== 'CANCELLED') throw new Error('未确认取消结果，请刷新任务后重试。')
+        detailRef.current = next
+        setPageState({ status: 'success', detail: next, message: null })
+        setDecisionNotice('已取消下载，已有文件已保留。')
+        return
+      }
       refreshReminders()
       // Keep the contiguous cursor. The decision response can contain just the latest page.
       const previous = detailRef.current ?? current
@@ -386,7 +394,7 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
       if (!controller.signal.aborted) {
         decisionController.current = null
         setDecision(null)
-        void loadDetail(true)
+        if (detailRef.current?.status !== 'CANCELLED') void loadDetail(true)
       }
     }
   }
@@ -653,7 +661,7 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
   }
 
   const detail = pageState.detail
-  const isPolling = detail.is_active || detail.logs_has_newer
+  const isPolling = detail.status !== 'CANCELLED' && (detail.is_active || detail.logs_has_newer)
   const recovering = detail.execution?.actions.some(action => action === 'RECHECK' || action === 'RESUME' || action === 'REQUEUE')
   const showManualMagnetRetry = !recovering && detail.retry_actions?.includes('MAGNET')
   const showReleaseSelection = !recovering && detail.retry_actions?.includes('RELEASE')

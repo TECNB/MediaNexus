@@ -135,6 +135,7 @@ const taskStatusCopy: Record<MagnetIngestTaskStatus, string> = {
   PARTIAL_SUCCESS: '部分完成',
   FAILED: '失败',
   INTERRUPTED: '已中断',
+  CANCELLED: '已取消',
 }
 
 type ResourceSearchCopy = {
