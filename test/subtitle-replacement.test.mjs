@@ -361,3 +361,55 @@ test('new writes also cannot overlap a replacement target, including language-re
     assert.equal(canCommitSubtitleFiles(preview, [...files].reverse()), false)
   }
 })
+
+test('targeted defaults never replace, explicit mode requires a unique original and candidate', () => {
+  const { recommended, chooseRow } = load('src/pages/subtitles/local-selection.ts')
+  const files = ['a', 'b', 'c', 'd', 'd'].map((video, index) => ({
+    index, video, target: video + '.zh-CN.srt', reason: index ? '已有' : '',
+    replaceIds: index === 2 ? ['first', 'second'] : ['old' + index], autoReplace: index !== 2,
+  }))
+  const plan = { files }
+  assert.deepEqual(plain(recommended(plan, '仅补充缺失')), { 0: '' })
+  assert.deepEqual(plain(recommended(plan, '替换同语言')), { 0: '', 1: 'old1' })
+  assert.deepEqual(plain(recommended(plan, '手动选择')), {})
+  assert.deepEqual(plain(chooseRow({ 3: 'old3' }, plan, files[4], 'old4')), { 4: 'old4' })
+  assert.deepEqual(plain(chooseRow({ 2: 'second' }, plan, files[2])), {})
+})
+
+test('targeted submit and deletion send only explicitly selected versions', async () => {
+  const calls = []
+  const api = load('src/lib/api/local-subtitles.ts', {
+    '@/lib/java-api': { javaApiClient: { post: async (url, body) => {
+      calls.push([url,body])
+      return {data:{code:200,data:{completed:1,warnings:[]}}}
+    } } },
+  })
+  await api.commit('p', [0, 2], [{index:2,file:'old'}])
+  await api.removeBatch({library:'tv',id:'2'}, 'episode', ['one','two'])
+  assert.deepEqual(plain(calls), [
+    ['/api/v1/subtitles/local/commit', {id:'p',indexes:[0,2],replacements:[{index:2,file:'old'}]}],
+    ['/api/v1/subtitles/local/tv/2/episode/remove',{files:['one','two']}],
+  ])
+})
+
+test('targeted preview orders episodes and separates unmatched from remaining Chinese gaps', () => {
+  const { TargetPreview } = load('src/pages/subtitles/target-preview.tsx', {
+    '@/components/ui/button': { Button: 'button' },
+    '@/components/ui/form-control': { SelectControl: 'select' },
+    '@/lib/api/local-subtitles': {}, '@/lib/java-api': {},
+  })
+  const group = [1,2,3].map(episode => ({ id: String(episode), season: 1, episode, files: [] }))
+  const files = ['2','1'].map((video,index)=>({
+    video,index,target:video+'.zh-CN.srt',original:video+'.srt',language:'zh-CN',
+    reason: index ? '目标冲突' : '', replaceIds:[],
+  }))
+  const render = canEdit => renderToStaticMarkup(React.createElement(TargetPreview, {
+    group, canEdit, plan: {files, skipped:[]},
+  }))
+  const html = render(true)
+  assert.match(html,/预计外挂中文覆盖 1\/3 个视频 · 本包未匹配 1/)
+  assert.match(html,/仍缺外挂中文 · S01E01、S01E03/)
+  assert.ok(html.indexOf('<strong class="min-w-0 break-all">S01E01') < html.indexOf('<strong class="min-w-0 break-all">S01E02'))
+  assert.match(html,/替换同语言/)
+  assert.doesNotMatch(render(false),/替换同语言/)
+})

@@ -8,6 +8,7 @@ import { getJavaErrorMessage } from '@/lib/java-api'
 import { cn } from '@/lib/utils'
 import type { Video, Work } from '@/types/local-subtitles'
 import { card, categories, episodeCode, label, size } from './presentation'
+import { BatchDelete, TargetedDialog } from './batch-dialogs'
 import { SubtitleDialog, type Action } from './subtitle-dialog'
 
 type Props = { work: Work; cover: ReactNode; canEdit: boolean }
@@ -19,7 +20,9 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
   const [choice, setChoice] = useState('')
   const [tab, setTab] = useState(0)
   const [missingOnly, setMissingOnly] = useState(false)
-  const [action, setAction] = useState<Action>()
+  const [action, setAction] = useState<
+    Action | { kind: '定向补充'; video: Video } | { kind: '批量删除'; video: Video }
+  >()
   const [loading, setLoading] = useState(true)
   const [pendingCheck, setPendingCheck] = useState('')
   const [notice, setNotice] = useState('')
@@ -27,7 +30,9 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
   const active = useRef<AbortController>()
   const series = work.library !== 'movies'
   const groupId = (v: Video) => (series ? String(v.season) : v.id)
-  const choices = items.filter((v, i) => items.findIndex((other) => groupId(other) === groupId(v)) === i)
+  const choices = items.filter(
+    (v, i) => items.findIndex((other) => groupId(other) === groupId(v)) === i,
+  )
   const current = choices.find((v) => groupId(v) === choice) ?? choices[0]
   const group = current ? items.filter((v) => groupId(v) === groupId(current)) : []
   const missing = group.filter((v) => !v.files.length)
@@ -64,7 +69,8 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
   }, [load])
 
   useEffect(() => {
-    if (!pendingCheck || loading || action || error || !current || current.id !== pendingCheck) return
+    if (!pendingCheck || loading || action || error || !current || current.id !== pendingCheck)
+      return
     const timer = window.setTimeout(() => {
       setPendingCheck('')
       void load(pendingCheck)
@@ -73,7 +79,8 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
   }, [pendingCheck, loading, action, error, current, load])
 
   function done(text: string) {
-    if (current && action?.kind !== '删除') setPendingCheck(current.id)
+    if (current && action?.kind !== '删除' && action?.kind !== '批量删除')
+      setPendingCheck(current.id)
     setAction(undefined)
     setNotice(text)
     setMissingOnly(false)
@@ -142,11 +149,25 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
                 variant="outline"
                 size="sm"
                 disabled={loading}
-                onClick={() => setAction({ kind: series ? '整季补充字幕' : '补充字幕', video: current })}
+                onClick={() =>
+                  setAction({ kind: series ? '整季补充字幕' : '补充字幕', video: current })
+                }
               >
                 <Upload className="size-4" />
                 本地上传
               </Button>
+              {canEdit && total > 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-rose-700"
+                  disabled={loading}
+                  onClick={() => setAction({ kind: '批量删除', video: current })}
+                >
+                  <Trash2 className="size-4" />
+                  批量删除
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -182,7 +203,9 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
                 onClick={() => setTab(i)}
                 className={cn(
                   'flex items-center gap-1.5 border-b-2 py-3.5 text-xs font-semibold sm:text-sm',
-                  tab === i ? 'border-slate-900 text-slate-950' : 'border-transparent text-slate-500',
+                  tab === i
+                    ? 'border-slate-900 text-slate-950'
+                    : 'border-transparent text-slate-500',
                 )}
               >
                 {name}
@@ -203,7 +226,8 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
                     onClick={() => setMissingOnly(!!i)}
                     className={cn(
                       command,
-                      missingOnly === !!i && 'bg-white text-slate-950 shadow-sm ring-1 ring-slate-200',
+                      missingOnly === !!i &&
+                        'bg-white text-slate-950 shadow-sm ring-1 ring-slate-200',
                     )}
                   >
                     {name}
@@ -248,7 +272,10 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
                     {tab === 1 ? (
                       video.internal.length ? (
                         video.internal.map((track, i) => (
-                          <div key={i} className="flex items-center justify-between gap-2 py-2 text-xs">
+                          <div
+                            key={i}
+                            className="flex items-center justify-between gap-2 py-2 text-xs"
+                          >
                             <span>{track}</span>
                             <span className="flex shrink-0 items-center gap-1 text-slate-500">
                               <LockKeyhole className="size-3" />
@@ -365,14 +392,33 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
           )}
         </section>
       )}
-      {action && (
-        <SubtitleDialog
-          action={action}
+      {action?.kind === '定向补充' ? (
+        <TargetedDialog
           work={work}
+          video={action.video}
+          group={group}
+          close={() => setAction(undefined)}
+          done={done}
+          canEdit={canEdit}
+        />
+      ) : action?.kind === '批量删除' ? (
+        <BatchDelete
+          work={work}
+          video={action.video}
           group={group}
           close={() => setAction(undefined)}
           done={done}
         />
+      ) : (
+        action && (
+          <SubtitleDialog
+            action={action}
+            work={work}
+            group={group}
+            close={() => setAction(undefined)}
+            done={done}
+          />
+        )
       )}
     </div>
   )

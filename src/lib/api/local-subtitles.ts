@@ -11,7 +11,9 @@ function unwrap<T>({ data }: { data: { code: number; message: string; data: T | 
 }
 
 export async function libraryPage(type: string, query: string, page: number, signal: AbortSignal) {
-  return unwrap<LibraryPage>(await javaApiClient.get(root, { params: { type, query, page }, signal }))
+  return unwrap<LibraryPage>(
+    await javaApiClient.get(root, { params: { type, query, page }, signal }),
+  )
 }
 export async function poster(work: Work, signal: AbortSignal) {
   const response = await javaApiClient.get<Blob>(root + '/poster/' + encodeURIComponent(work.id), {
@@ -78,9 +80,23 @@ export async function preview(
 export function discard(id: string) {
   return javaApiClient.delete(root + '/preview/' + id)
 }
-export async function commit(id: string, indexes: number[]) {
-  return unwrap<Outcome>(await javaApiClient.post(root + '/commit', { id, indexes }, { timeout }))
+export async function commit(
+  id: string,
+  indexes: number[],
+  replacements: { index: number; file: string }[] = [],
+) {
+  return unwrap<Outcome>(
+    await javaApiClient.post(root + '/commit', { id, indexes, replacements }, { timeout }),
+  )
 }
 export async function remove(work: Work, video: string, file: string) {
-  return unwrap<Outcome>(await javaApiClient.delete(workPath(work) + '/' + video + '/files/' + file))
+  return unwrap<Outcome>(
+    await javaApiClient.delete(workPath(work) + '/' + video + '/files/' + file),
+  )
+}
+
+export async function removeBatch(work: Work, video: string, files: string[]) {
+  return unwrap<Outcome>(
+    await javaApiClient.post(workPath(work) + '/' + video + '/remove', { files }, { timeout }),
+  )
 }

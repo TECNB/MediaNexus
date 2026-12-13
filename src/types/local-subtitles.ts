@@ -31,7 +31,16 @@ export type Video = {
 }
 export type Preview = {
   id: string
-  files: { index: number; original: string; video: string; target: string; reason: string }[]
+  files: {
+    index: number
+    original: string
+    video: string
+    target: string
+    reason: string
+    language: string
+    replaceIds: string[]
+    autoReplace: boolean
+  }[]
   skipped: string[]
 }
 export type Outcome = { completed: number; warnings: string[] }

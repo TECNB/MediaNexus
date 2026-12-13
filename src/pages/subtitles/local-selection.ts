@@ -24,3 +24,39 @@ export function validSelection(plan: Preview, picked: number[], replacing: boole
     return true
   })
 }
+
+export type Pick = Record<number, string>
+export type Mode = '仅补充缺失' | '替换同语言' | '手动选择'
+type Row = Preview['files'][number]
+
+export function chooseRow(current: Pick, plan: Preview, row: Row, original?: string) {
+  const next = { ...current }
+  delete next[row.index]
+  if (original === undefined) return next
+  for (const file of plan.files) {
+    if (keyOf(file) === keyOf(row)) delete next[file.index]
+  }
+  next[row.index] = original
+  return next
+}
+
+export function recommended(plan: Preview, mode: Mode): Pick {
+  if (mode === '手动选择') return {}
+  const eligible = plan.files.filter(
+    (row) =>
+      !row.reason ||
+      (mode === '替换同语言' &&
+        row.autoReplace &&
+        row.replaceIds.length === 1 &&
+        plan.files.filter((other) => keyOf(other) === keyOf(row)).length === 1),
+  )
+  const indexes = suggestedSubhd({
+    ...plan,
+    files: eligible.map((row) => ({ ...row, reason: '' })),
+  })
+  return Object.fromEntries(
+    eligible
+      .filter((row) => indexes.includes(row.index))
+      .map((row) => [row.index, row.reason ? row.replaceIds[0] : '']),
+  )
+}
