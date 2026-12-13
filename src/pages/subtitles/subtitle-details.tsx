@@ -1,4 +1,12 @@
-import { Captions, LockKeyhole, Search, Upload, RefreshCw, Trash2 } from 'lucide-react'
+import {
+  LoaderCircle,
+  Captions,
+  LockKeyhole,
+  Search,
+  Upload,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
@@ -8,6 +16,7 @@ import { getJavaErrorMessage } from '@/lib/java-api'
 import { cn } from '@/lib/utils'
 import type { Video, Work } from '@/types/local-subtitles'
 import { card, categories, episodeCode, label, size } from './presentation'
+import { pollPending } from './subtitle-poll'
 import { BatchDelete, TargetedDialog } from './batch-dialogs'
 import { SubtitleDialog, type Action } from './subtitle-dialog'
 
@@ -24,7 +33,7 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
     Action | { kind: '定向补充'; video: Video } | { kind: '批量删除'; video: Video }
   >()
   const [loading, setLoading] = useState(true)
-  const [pendingCheck, setPendingCheck] = useState('')
+  const [pollError, setPollError] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const active = useRef<AbortController>()
@@ -46,6 +55,7 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
       const controller = new AbortController()
       active.current = controller
       setLoading(true)
+      setPollError('')
       setError('')
       try {
         const next = checkId
@@ -53,7 +63,6 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
           : await videos(work, controller.signal)
         if (controller.signal.aborted) return
         setItems(next)
-        if (checkId) setPendingCheck('')
       } catch (err) {
         if (!controller.signal.aborted) setError(getJavaErrorMessage(err) || '字幕读取失败')
       } finally {
@@ -68,19 +77,25 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
     return () => active.current?.abort()
   }, [load])
 
+  const pollId =
+    !loading && !action && group.some((v) => v.files.some((f) => !f.readable))
+      ? current?.id
+      : undefined
   useEffect(() => {
-    if (!pendingCheck || loading || action || error || !current || current.id !== pendingCheck)
-      return
-    const timer = window.setTimeout(() => {
-      setPendingCheck('')
-      void load(pendingCheck)
-    }, 8000)
-    return () => clearTimeout(timer)
-  }, [pendingCheck, loading, action, error, current, load])
+    setPollError('')
+    if (!pollId) return
+    return pollPending(
+      (signal) => verify(work, pollId, signal, true),
+      (next) => {
+        setPollError('')
+        setError('')
+        setItems(next)
+      },
+      (err) => setPollError(getJavaErrorMessage(err) || '自动核验失败'),
+    )
+  }, [pollId, work])
 
   function done(text: string) {
-    if (current && action?.kind !== '删除' && action?.kind !== '批量删除')
-      setPendingCheck(current.id)
     setAction(undefined)
     setNotice(text)
     setMissingOnly(false)
@@ -308,7 +323,14 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
                                     file.readable ? 'text-emerald-700' : 'text-amber-700',
                                   )}
                                 >
-                                  <span className="size-1.5 rounded-full bg-current" />
+                                  {!file.readable && pollId ? (
+                                    <LoaderCircle
+                                      aria-hidden="true"
+                                      className="size-3.5 motion-safe:animate-spin"
+                                    />
+                                  ) : (
+                                    <span className="size-1.5 rounded-full bg-current" />
+                                  )}
                                   {file.readable
                                     ? 'Emby 可读'
                                     : file.events.length
@@ -377,6 +399,11 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
                   ? '第 ' + current.season + ' 季 · ' + readable + ' 集可读'
                   : current.files.filter((f) => f.readable).length + ' 份可读'}
               </span>
+              {pollId && (
+                <span role="status" className={pollError ? 'text-amber-700' : ''}>
+                  {pollError ? pollError + '，将自动重试' : '每 8 秒自动核验'}
+                </span>
+              )}
               <button
                 className={cn(command, 'flex items-center gap-1.5 text-slate-700')}
                 disabled={loading}

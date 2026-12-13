@@ -26,7 +26,7 @@ function load(relativePath, mocks = {}) {
       if (name.startsWith('./')) return load(`src/pages/subtitles/${name.slice(2)}.ts`, mocks)
       return require(name)
     },
-    Date, Set,
+    Date, Set, AbortController, window: mocks.window,
   }, { filename })
   return module.exports
 }
@@ -412,4 +412,68 @@ test('targeted preview orders episodes and separates unmatched from remaining Ch
   assert.ok(html.indexOf('<strong class="min-w-0 break-all">S01E01') < html.indexOf('<strong class="min-w-0 break-all">S01E02'))
   assert.match(html,/替换同语言/)
   assert.doesNotMatch(render(false),/替换同语言/)
+})
+
+test('pending polling waits eight seconds, skips in-flight ticks, retries and drops late responses', async () => {
+  let tick, finish, calls = 0, cleared = false, signal
+  const { pollPending } = load('src/pages/subtitles/subtitle-poll.ts', {
+    window: {
+      setInterval(fn, ms) { assert.equal(ms, 8000); tick = fn; return 42 },
+      clearInterval(timer) { assert.equal(timer, 42); cleared = true },
+    },
+  })
+  const results = []
+  const stop = pollPending(async s => {
+    signal = s
+    if (++calls === 1) throw new Error('temporary')
+    return new Promise(resolve => { finish = resolve })
+  }, value => results.push(value), err => results.push(err.message))
+  assert.equal(calls, 0)
+  await tick()
+  const first = tick()
+  await tick()
+  assert.equal(calls, 2)
+  finish('updated')
+  await first
+  const late = tick()
+  stop()
+  assert.ok(cleared && signal.aborted)
+  finish('stale')
+  await late
+  assert.deepEqual(results, ['temporary', 'updated'])
+})
+
+test('SubHD manual confirmation gates fallback, switching and re-search, while ASSRT previews automatically', async () => {
+  const calls = []
+  const cards = [{id:'first'},{id:'second'}]
+  let empty = true
+  const { useSubtitleSearch } = load('src/pages/subtitles/use-subtitle-search.ts', {
+    react: {
+      useRef: current => ({current}), useState: v => [v, () => {}],
+      useEffect: () => {}, useCallback: fn => fn,
+    },
+    '@/lib/java-api': { getJavaErrorMessage: () => '' },
+    '@/lib/api/local-subtitles': {
+      searchSources: async (_, __, site) => site === 'assrt' && empty ? [] : cards,
+      previewSource: async (_, __, site, id, automatic) => {
+        calls.push([site, id, automatic])
+        return {id, files:[{video:'v'}]}
+      },
+      discard: async () => {},
+    },
+  })
+  const {fetchSource} = useSubtitleSearch({}, {id:'v'})
+  await fetchSource()
+  await fetchSource('subhd')
+  await fetchSource('subhd', cards[1])
+  await fetchSource('subhd', cards[0])
+  assert.deepEqual(calls, [])
+  await fetchSource('subhd', cards[1], true)
+  await fetchSource('subhd', cards[0])
+  await fetchSource('subhd', cards[1])
+  await fetchSource('subhd')
+  assert.deepEqual(calls, [['subhd','second',false]])
+  empty = false
+  await fetchSource()
+  assert.deepEqual(calls[1], ['assrt','first',true])
 })

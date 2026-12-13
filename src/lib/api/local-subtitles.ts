@@ -25,9 +25,13 @@ export async function poster(work: Work, signal: AbortSignal) {
 export async function videos(work: Work, signal: AbortSignal) {
   return unwrap<Video[]>(await javaApiClient.get(workPath(work) + '/videos', { signal }))
 }
-export async function verify(work: Work, id: string, signal: AbortSignal) {
+export async function verify(work: Work, id: string, signal: AbortSignal, pendingOnly = false) {
   return unwrap<Video[]>(
-    await javaApiClient.post(workPath(work) + '/' + id + '/check', null, { signal, timeout }),
+    await javaApiClient.post(workPath(work) + '/' + id + '/check', null, {
+      signal,
+      timeout,
+      params: { pendingOnly },
+    }),
   )
 }
 export type Provider = 'assrt' | 'subhd'

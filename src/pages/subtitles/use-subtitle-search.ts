@@ -26,7 +26,7 @@ export function useSubtitleSearch(work: Work, video: Video) {
   const [progress, setProgress] = useState('')
   const [skippedFormats, setSkippedFormats] = useState<string[]>([])
   const fetchSource = useCallback(
-    async (selected?: api.Provider, chosen?: api.SubtitleSource) => {
+    async (selected?: api.Provider, chosen?: api.SubtitleSource, confirmDownload = false) => {
       request.current?.abort()
       const controller = new AbortController()
       request.current = controller
@@ -47,7 +47,7 @@ export function useSubtitleSearch(work: Work, video: Video) {
       setSource(undefined)
       setError('')
       setRetryable(false)
-      setFallbackReason('')
+      if (!chosen) setFallbackReason('')
       const providers: api.Provider[] = selected ? [selected] : ['assrt', 'subhd']
       try {
         for (const site of providers) {
@@ -65,7 +65,7 @@ export function useSubtitleSearch(work: Work, video: Video) {
               const matches = await api.searchSources(work, video.id, site, signal)
               if (signal.aborted) return
               setSources(matches)
-              candidates = matches.slice(0, site === 'assrt' ? 2 : 5)
+              candidates = matches.slice(0, 2)
               if (!candidates.length) {
                 if (canFallback) {
                   setFallbackReason('伪射手暂无匹配的中文字幕')
@@ -77,6 +77,8 @@ export function useSubtitleSearch(work: Work, video: Video) {
             }
             for (const [index, next] of candidates.entries()) {
               setSource(next)
+              // 切站、回退、重搜和选择候选均不消耗 SubHD 下载额度。
+              if (site === 'subhd' && (!chosen || !confirmDownload)) return
               setProgress(
                 `正在下载并解析${label}字幕 · 第 ${index + 1}/${candidates.length} 个候选…`,
               )

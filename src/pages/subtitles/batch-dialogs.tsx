@@ -326,8 +326,19 @@ export function TargetedDialog(props: Props & { canEdit: boolean }) {
                   {error}
                 </p>
               )}
-              {source && retryable && (
-                <Button onClick={() => void fetchSource(provider, source)}>重试当前包</Button>
+              {provider === 'subhd' && source && !progress && !error && (
+                <>
+                  <p className="max-w-full break-all font-medium">{source.title}</p>
+                  <p className="text-xs leading-5 text-slate-500">
+                    优先复用缓存。未命中缓存时，下载可能消耗一次 SubHD 额度。
+                  </p>
+                  <Button onClick={() => void fetchSource(provider, source, true)}>
+                    下载并预览
+                  </Button>
+                </>
+              )}
+              {source && retryable && !progress && (
+                <Button onClick={() => void fetchSource(provider, source, true)}>重试当前包</Button>
               )}
               <Button variant="outline" onClick={props.close}>
                 取消
