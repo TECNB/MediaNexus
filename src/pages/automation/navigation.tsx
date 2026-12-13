@@ -3,13 +3,14 @@ import { Link } from 'react-router-dom'
 import { useAutomationAccess } from '@/lib/automation-access'
 import { Button } from '@/components/ui/button'
 
-export function AutomationNavigation({ active }: { active: 'javdb' | 'telegram' | 'bgm' | 'douban' | 'wecom' | 'charts' | 'ltx' }) {
+export function AutomationNavigation({ active }: { active: 'javdb' | 'metadata' | 'telegram' | 'bgm' | 'douban' | 'wecom' | 'charts' | 'ltx' }) {
   const { visible } = useAutomationAccess()
   return (
     <nav className="flex flex-wrap gap-2" aria-label="自动化功能">
       {([
         ['javdb', '/automation', 'JAVDB 自动化'],
         ['telegram', '/automation/telegram', 'Telegram 自动化'],
+        ['metadata', '/automation/metadata', '元数据补全'],
         ['bgm', '/automation/bgm-wishlist', 'BGM 想看'],
         ['douban', '/automation/douban-wishlist', '豆瓣想看'],
         ['charts', '/automation/douban-charts', '榜单入库'],
