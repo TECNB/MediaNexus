@@ -75,7 +75,7 @@ type DecisionProps = {
 
 function Decisions({ detail, busy, decide }: DecisionProps) {
   const { user } = useAuth()
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(detail.execution?.phase === 'MISSING_CONFIRM')
   const [accepted, setAccepted] = useState(false)
   const execution = detail.execution
   if (!execution || execution.revision == null || !user || (detail.task_type === 'ADULT' && user.role !== 'ADMIN')) return null
@@ -98,12 +98,12 @@ function Decisions({ detail, busy, decide }: DecisionProps) {
       {expanded && <div className="space-y-2 border-t border-amber-200 pt-3">
         <b>{workTitle(sanitizeLogText(detail.title), season)} · {replacement ? scope : '媒体身份'}</b>
         {execution.target_directory && <p>{sanitizeLogText(execution.target_directory)}</p>}
-        {replacement && <p>仅替换同盘{movie ? '整部电影' : '整季'}，未确认前保留旧版。</p>}
+        {replacement && <p>仅替换同盘{movie ? '整部电影' : '整季'}。未确认或选择保留旧版时，原文件不会移动。</p>}
         {missing.length > 0 && <p>替换后将缺少原有第 {missing.map(episodeLabel).join('、')} 集。</p>}
-        {needsAck && <label className="flex min-h-11 cursor-pointer items-center gap-2"><input className="h-5 w-5 shrink-0 accent-slate-950" type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} />我接受替换后少 {missing.length} 集</label>}
+        {needsAck && <label className="flex min-h-11 cursor-pointer items-center gap-2"><input className="h-5 w-5 shrink-0 accent-slate-950" type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} />我接受替换后缺少上述 {missing.length} 集</label>}
         <div className="flex flex-wrap gap-2">
           {actions.includes('REJECT') && <Button type="button" className="min-h-11" variant="outline" disabled={!!busy} onClick={() => decide('REJECT', revision)}>{replacement ? '保留旧版' : '拒绝并停止'}</Button>}
-          {actions.includes(confirm) && <button type="button" className={primary} disabled={!!busy || (needsAck && (!accepted || !missing.length))} onClick={() => decide(confirm, revision)}>{replacement ? `确认替换${scope}` : '确认媒体身份'}</button>}
+          {actions.includes(confirm) && <button type="button" className={primary} disabled={!!busy || (needsAck && (!accepted || !missing.length))} onClick={() => decide(confirm, revision)}>{needsAck ? `仍要替换${scope}` : replacement && missing.length ? '下一步：核对缺集' : replacement ? `确认替换${scope}` : '确认媒体身份'}</button>}
         </div>
       </div>}
     </>}
@@ -235,7 +235,7 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
         <span className="min-w-[50%] flex-1 font-medium">{sanitizeLogText(message || detail.progress_summary || '未记录原因')}</span>
         {execution && (execution.files.length || execution.checks.length) ? <button type="button" className={outline} onClick={() => view(focusTarget(execution))}>{failed || phase === 'REVIEW' ? '定位问题' : isCheck(focusTarget(execution)) ? '查看依据' : '查看文件'}<ChevronRight className="h-4 w-4" /></button> : null}
       </div>}
-      {execution && <Decisions key={`${execution.phase}:${execution.revision}`} detail={detail} busy={busy} decide={decide} />}
+      {execution && <Decisions key={`${detail.task_type}:${detail.id}:${execution.phase}:${execution.revision}`} detail={detail} busy={busy} decide={decide} />}
       {choosing && execution && <button type="button" className="mt-1 min-h-11 text-xs font-semibold text-blue-700" onClick={() => view(focusTarget(execution))}>{isCheck(focusTarget(execution)) ? '查看核验依据' : '查看文件明细'} ›</button>}
       {notice}
       {hasDelivery && <button type="button" onClick={() => view(phase === 'STRM' ? 'strm' : 'emby')} className="mt-3 flex min-h-11 w-full items-center gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 text-xs font-semibold text-blue-900">

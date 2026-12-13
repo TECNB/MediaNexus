@@ -1111,6 +1111,7 @@ export function ResourceSearchPage() {
             )
 
     const presenceRequest = checkMediaLibraryPresence({
+      manual_category: mediaType === 'movie' ? 'MOVIE' : taskProductType === 'ANIME' ? 'ANIME' : 'TV',
       media_type: mediaType,
       tmdb_id: item.tmdb_id,
       season_number: mediaType === 'series' ? seasonNumber : null,
@@ -1297,7 +1298,7 @@ export function ResourceSearchPage() {
 
     const selection = autoReleaseConfirmation
     const release = selection.release
-    if (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled) return
+    if (selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled)) return
     if (!release || isReleaseSelectionDisabled(release, true)) return
     const acceptUnverifiedRisk = requiresUnverifiedRisk(release)
     if (acceptUnverifiedRisk && !window.confirm(unverifiedReleaseWarning)) return
@@ -1638,14 +1639,16 @@ export function ResourceSearchPage() {
             return { ...current, releases: data.items, comparison: data.comparison, query: data.query, release: previousChoice && !isReleaseSelectionDisabled(previousChoice, true) ? previousChoice : data.items.find(item => item.download_ref === data.comparison?.recommended_ref && !isReleaseSelectionDisabled(item)) ?? null }
           })} />
           {!release && <p role="status" className="mt-3 text-sm text-slate-600">当前没有选中的可用推荐；可等待比较、明确续查或手工选择候选。这不代表没有资源。</p>}
-          {selection.libraryPresence?.exists ? (
+          {selection.libraryPresence?.replacement_conflict ? (
+            <p role="alert" className="mt-5 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{selection.libraryPresence.replacement_conflict}</p>
+          ) : selection.libraryPresence?.exists ? (
             <div className="mt-5 rounded-xl bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-700">
               Emby 媒体库中已存在
               {selection.mediaType === 'series' && selection.seasonNumber
                 ? `《${selection.libraryPresence.matched_title || selection.item.title}》第 ${selection.seasonNumber} 季`
                 : `《${selection.libraryPresence.matched_title || selection.item.title}》`}
               {selection.libraryPresence.manual_replacement_enabled
-                ? `。下载后如需替换同盘旧版，请在任务详情中确认${selection.mediaType === 'series' ? '整季' : '整部电影'}替换。`
+                ? `。同盘旧版会保留，下载到暂存目录后，可在任务详情中选择${selection.mediaType === 'series' ? '整季替换，缺集时还需再次确认' : '整部电影替换'}。`
                 : '，当前不允许重复入库。'}
             </div>
           ) : null}
@@ -1723,13 +1726,14 @@ export function ResourceSearchPage() {
               type="button"
               disabled={
                 selection.isSubmitting || isReleaseSelectionDisabled(release, true) ||
-                Boolean(selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled)
+                Boolean(selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled))
               }
               onClick={handleConfirmAutoRelease}
               className="rounded-xl bg-slate-950 text-white shadow-none hover:bg-slate-800"
             >
               {selection.isSubmitting
                 ? '正在创建任务…'
+                : selection.libraryPresence?.replacement_conflict ? '暂不可下载'
                 : selection.libraryPresence?.exists
                   ? selection.libraryPresence.manual_replacement_enabled ? '继续下载新资源' : '媒体已存在，禁止入库'
                   : '确认入库'}

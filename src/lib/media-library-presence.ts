@@ -4,10 +4,13 @@ import type { MediaLibraryPresenceParams } from '@/types/resources'
 export async function checkMediaLibraryIngestAllowed(
   params: MediaLibraryPresenceParams,
   fallbackTitle: string,
-  manual = false,
 ) {
   try {
     const presence = await checkMediaLibraryPresence(params)
+    if (presence.replacement_conflict) {
+      window.alert(presence.replacement_conflict)
+      return false
+    }
     if (!presence.check_available || !presence.exists) {
       return true
     }
@@ -18,8 +21,8 @@ export async function checkMediaLibraryIngestAllowed(
         ? `《${title}》第 ${presence.season_number} 季`
         : `《${title}》`
 
-    if (manual && presence.manual_replacement_enabled) {
-      return window.confirm(`Emby 媒体库中已存在${target}。继续下载新资源？如需替换同盘旧版，请在任务详情中确认${params.media_type === 'series' ? '整季' : '整部电影'}替换。`)
+    if (params.manual_category && presence.manual_replacement_enabled) {
+      return window.confirm(`同盘已有${target}。继续下载到暂存目录？\n\n旧版会保留，只有你在任务详情中确认后才会替换${params.media_type === 'series' ? '整季。缺集时还需再次确认。' : '整部电影。'}`)
     }
 
     window.alert(

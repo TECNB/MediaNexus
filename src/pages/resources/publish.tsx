@@ -584,12 +584,12 @@ export function ResourcePublishPage() {
       const isIngestAllowed = await checkMediaLibraryIngestAllowed(
         {
           media_type: activeMediaType,
+          manual_category: pageState?.bgmOperation ? undefined : activeMediaType === 'movie' ? 'MOVIE' : isAnimeSeason ? 'ANIME' : 'TV',
           tmdb_id: item!.tmdb_id,
           season_number:
             activeMediaType === 'series' ? seasonNumber : null,
         },
         item!.title,
-        !pageState?.bgmOperation,
       )
       if (!isIngestAllowed) {
         setSubmitState((current) => ({

@@ -90,6 +90,7 @@ export type SeriesSeasonsResponse = {
 }
 
 export type MediaLibraryPresenceParams = {
+  manual_category?: 'MOVIE' | 'TV' | 'ANIME'
   media_type: 'movie' | 'series'
   tmdb_id?: number | null
   bgm_id?: string | null
@@ -98,6 +99,7 @@ export type MediaLibraryPresenceParams = {
 
 export type MediaLibraryPresenceData = {
   manual_replacement_enabled?: boolean
+  replacement_conflict?: string | null
   check_available: boolean
   exists: boolean
   tmdb_id: number | null

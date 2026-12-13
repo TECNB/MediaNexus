@@ -1796,11 +1796,11 @@ function MagnetIngestContent() {
       const isIngestAllowed = await checkMediaLibraryIngestAllowed(
         {
           media_type: 'series',
+          manual_category: 'TV',
           tmdb_id: selectedSeries.tmdb_id,
           season_number: selectedSeasonNumber,
         },
         selectedSeries.title,
-        true,
       )
       if (!isIngestAllowed) {
         setSubmitStatus('idle')
@@ -1870,11 +1870,11 @@ function MagnetIngestContent() {
       const isIngestAllowed = await checkMediaLibraryIngestAllowed(
         {
           media_type: 'series',
+          manual_category: 'ANIME',
           tmdb_id: selectedAnime.tmdb_id,
           season_number: payload.season_number,
         },
         selectedAnime.title,
-        true,
       )
       if (!isIngestAllowed) {
         setSubmitStatus('idle')
@@ -1938,10 +1938,10 @@ function MagnetIngestContent() {
     const isIngestAllowed = await checkMediaLibraryIngestAllowed(
       {
         media_type: 'movie',
+        manual_category: 'MOVIE',
         tmdb_id: selectedMovie.tmdb_id,
       },
       selectedMovie.title,
-      true,
     )
     if (!isIngestAllowed) {
       setSubmitStatus('idle')
