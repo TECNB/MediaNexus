@@ -143,12 +143,28 @@ export type TaskExecutionFile = {
   episode: number | null
   kind: 'VIDEO' | 'SUBTITLE' | 'RETAIN' | 'DISCARD' | 'UNKNOWN'
   reason: string | null
+  mount_issue?: string | null
+  pointer_name?: string | null
   mount: TaskFileStatus | null
   strm: TaskFileStatus | null
   emby: TaskFileStatus | null
 }
 
+export type PublicationBatch = {
+  key: string
+  operation: string
+  sources: string[]
+  targets: string[]
+  registered: number
+  returned: number | null
+  confirmed: number | null
+  blocked: boolean
+}
+
 export type TaskExecution = {
+  batches?: PublicationBatch[]
+  observations?: Record<string, number>
+  delivery_error?: string | null
   poster_url: string | null
   season: number | null
   magnet_hint: string | null

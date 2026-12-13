@@ -9,6 +9,8 @@ export type CheckKey = TaskExecution['checks'][number]['key']
 export type FileKind = TaskExecutionFile['kind']
 export type EvidenceTarget = CheckKey | FileKind | 'mount' | 'strm' | 'emby'
 
+import { lanes, motionScenes } from './organization-motion'
+import { OrganizationMotion } from './organization-motion-view'
 import { duration, elapsed, episodeLabel, tones, type Tone } from './execution-format'
 
 export function Badge({ tone, text }: { tone: Tone; text: string }) {
@@ -45,12 +47,6 @@ export function Checks({ checks, target, navigate }: {
 }
 
 const kinds = { VIDEO: '正片', SUBTITLE: '字幕', RETAIN: '暂存保留', DISCARD: '拟清理', UNKNOWN: '未识别' }
-const lanes = [
-  { key: 'mount', label: 'CD2 挂载', verified: '文件已核验', failed: '文件核验失败', pending: '待核验', from: 'T4', to: 'T5' },
-  { key: 'strm', label: 'STRM', verified: '指针正确', failed: '指针失败', pending: '待生成', from: 'T5', to: 'T7' },
-  { key: 'emby', label: 'Emby', verified: '已收录', failed: '收录失败', pending: '待收录', from: 'T7', to: 'T8' },
-] as const
-
 function result(lane: typeof lanes[number], status: TaskFileStatus | null): { text: string; tone: Tone } {
   if (status === 'VERIFIED') return { text: lane.verified, tone: 'ok' }
   if (status === 'FAILED') return { text: lane.failed, tone: 'bad' }
@@ -80,12 +76,14 @@ function FileDetail({ file }: { file: TaskExecutionFile }) {
   </div>
 }
 
-export function Files({ execution, target }: { execution?: TaskExecution | null; target: EvidenceTarget }) {
+export function Files({ execution, target, entering }: { entering?: boolean; execution?: TaskExecution | null; target: EvidenceTarget }) {
   const files = execution?.files ?? []
   const missing = execution?.missing_episodes ?? []
   const available = (Object.keys(kinds) as FileKind[]).filter(kind => files.some(file => file.kind === kind) || (kind === 'VIDEO' && missing.length))
   const [filter, setFilter] = useState<FileKind | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
+  const motion = execution && motionScenes(execution).length > 0 && (!missing.length || !!execution.batches?.length || !!execution.milestones.T4)
+  if (motion && !available.includes('VIDEO')) available.unshift('VIDEO')
   if (!available.length) return <p className="p-4 text-slate-600">暂无文件清单。</p>
   const kind = filter && available.includes(filter) ? filter : available.find(item => item === target) ?? (target === 'DISCARD' && available.includes('RETAIN') ? 'RETAIN' : available[0])
   const group = files.filter(file => file.kind === kind)
@@ -106,6 +104,7 @@ export function Files({ execution, target }: { execution?: TaskExecution | null;
       </button>)}
     </div>
     {kind !== 'VIDEO' ? group.map((file, index) => <FileDetail key={index} file={file} />) : <>
+      {motion ? <OrganizationMotion entering={entering} execution={execution} target={lane?.key} detail={file => <FileDetail file={file} />} /> : <>
       <div className="flex items-center justify-between"><h2 className="font-semibold">{rows.some(item => item.episode != null) ? '逐集核对' : '逐文件核对'}</h2>{execution?.season != null && <span>第 {execution.season} 季</span>}</div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-2">
         {rows.map((item, index) => {
@@ -115,6 +114,8 @@ export function Files({ execution, target }: { execution?: TaskExecution | null;
       </div>
       <div className="flex flex-wrap gap-2">{Array.from(legend, ([text, item]) => <Badge key={text} text={`${text} ${item.count}`} tone={item.tone} />)}</div>
       {row.file ? <FileDetail file={row.file} /> : <p className="rounded-xl bg-amber-50 p-3 text-amber-900">原有第 {row.episode} 集，新包中没有对应视频。</p>}
+      </>}
+      {motion && !!missing.length && <p className="text-amber-800">新包缺少第 {missing.join('、')} 集</p>}
       <h3 className="font-semibold">本次任务交付耗时</h3>
       <dl className="grid grid-cols-3 gap-1 text-xs text-slate-600">
         {lanes.map(item => <div key={item.key}><dt>{item.label}</dt><dd className="mt-1 font-semibold text-slate-900">{duration(elapsed(execution?.milestones, item.from, item.to))}</dd></div>)}

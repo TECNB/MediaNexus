@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronLeft, ChevronDown, ChevronRight, Clock3, Film, History, Link2, ListChecks } from 'lucide-react'
 
 import { TaskStock } from '@/components/resources/season-stock'
+import { autoFiles } from './organization-motion'
+import { DeliveryMeters } from './organization-motion-view'
 import { TaskProgress } from './task-progress'
 import { TaskLogPanel, type TaskLogPanelProps } from '@/components/operation-log/task-log-panel'
 import { aggregateTaskLogs, sanitizeLogText } from '@/lib/task-log'
@@ -121,6 +123,8 @@ function Progress({ detail, tone }: { detail: Detail; tone: Tone }) {
   const captions = summary.stages.map((entry, index) => {
     const measured = times[index] && elapsed(m, times[index][0], times[index][1])
     const passed = index < step || tone === 'ok'
+    if (index === 3 && m?.T8 != null) return duration(measured)
+    if (index === 3 && passed && !m?.T8) return '未知'
     return index === step && !passed ? label : entry.key === 'succeeded' && passed ? '已完成' : measured != null || (detail.source_type !== 'LTX' && entry.durationMs != null) ? duration(measured ?? entry.durationMs) : index > step && step >= 0 ? '未开始' : '未知'
   })
   return <TaskProgress step={step} tone={tone} captions={captions} />
@@ -169,6 +173,20 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
   }, [position, navigate, busy])
   const [tab, setTab] = useState(0)
   const [target, setTarget] = useState<EvidenceTarget>('identity')
+  const [navigation, setNavigation] = useState(0)
+  const tabChosen = useRef(false)
+  const entering = useRef(false)
+  const previousStep = useRef<string>()
+  useEffect(() => {
+    const step = detail.display.step
+    if (detail.execution && autoFiles(step, previousStep.current, tabChosen.current)) {
+      entering.current = true
+      tabChosen.current = true
+      setTarget('VIDEO')
+      setTab(2)
+    }
+    previousStep.current = step
+  }, [detail.display.step, !!detail.execution])
   const [showSide, setShowSide] = useState(false)
   const [brokenPoster, setBrokenPoster] = useState<string | null>(null)
   const panel = useRef<HTMLElement>(null)
@@ -179,9 +197,8 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
   const rejected = tone === 'neutral'
   const failed = tone === 'bad'
   const videos = execution?.files.filter(file => file.kind === 'VIDEO') ?? []
-  const strm = videos.filter(file => file.strm === 'VERIFIED').length
   const emby = videos.filter(file => file.emby === 'VERIFIED').length
-  const hasDelivery = videos.some(file => [file.emby, file.strm].some(state => state && state !== 'UNKNOWN'))
+  const hasDelivery = videos.some(file => file.emby === 'VERIFIED' || file.emby === 'PENDING')
   const choosing = waiting && !!execution?.actions.some(action => action === 'REJECT' || action.startsWith('CONFIRM_'))
   const comparing = phase === 'MISSING_CONFIRM' || phase === 'REPLACE_CONFIRM'
   const showMessage = !choosing && (failed || (waiting && !comparing) || rejected || !!detail.pending_explanation)
@@ -203,17 +220,20 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
   const attemptLabel = number ? `第 ${number} 次尝试` : '任务来源'
   const title = workTitle(sanitizeLogText(detail.title), execution?.season)
   const poster = execution?.poster_url
-  const total = elapsed(execution?.milestones, 'T0', 'T8') ?? (detail.created_at && detail.finished_at ? Date.parse(detail.finished_at) - Date.parse(detail.created_at) : null)
+  const total = detail.created_at && detail.finished_at ? Date.parse(detail.finished_at) - Date.parse(detail.created_at) : null
   const runtime = detail.is_active && detail.created_at ? Date.now() - Date.parse(detail.created_at) : total
   const view = (destination: EvidenceTarget) => {
+    entering.current = false
+    tabChosen.current = true
     setTab(isCheck(destination) ? 1 : 2)
+    setNavigation(value => value + 1)
     setTarget(destination)
     window.requestAnimationFrame(() => {
       panel.current?.scrollIntoView({ block: 'start' })
       panel.current?.querySelector<HTMLButtonElement>('button[aria-pressed=true]')?.focus({ preventScroll: true })
     })
   }
-  const tabs = <div className="flex gap-2 sm:gap-4">{['执行日志', '核验依据', '文件明细'].map((label, index) => <button type="button" key={label} aria-pressed={tab === index} className="min-h-12 border-b-2 border-transparent text-xs font-semibold text-slate-600 aria-pressed:border-blue-800 aria-pressed:text-slate-950 sm:text-sm" onClick={() => setTab(index)}>{label}</button>)}</div>
+  const tabs = <div className="flex gap-2 sm:gap-4">{['执行日志', '核验依据', '文件明细'].map((label, index) => <button type="button" key={label} aria-pressed={tab === index} className="min-h-12 border-b-2 border-transparent text-xs font-semibold text-slate-600 aria-pressed:border-blue-800 aria-pressed:text-slate-950 sm:text-sm" onClick={() => { entering.current = false; tabChosen.current = true; setTab(index) }}>{label}</button>)}</div>
   const side = <Side detail={detail} />
   const locate = (log: OpenListTaskCenterLog) => {
     const destination = logTarget(log)
@@ -261,16 +281,14 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
       {execution && <Decisions key={`${detail.task_type}:${detail.id}:${execution.phase}:${execution.revision}`} detail={detail} busy={busy} decide={decide} />}
       {choosing && execution && <button type="button" className="mt-1 min-h-11 text-xs font-semibold text-blue-700" onClick={() => view(focusTarget(execution))}>{isCheck(focusTarget(execution)) ? '查看核验依据' : '查看文件明细'} ›</button>}
       {notice}
-      {hasDelivery && <button type="button" onClick={() => view(phase === 'STRM' ? 'strm' : 'emby')} className="mt-3 flex min-h-11 w-full items-center gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 text-xs font-semibold text-blue-900">
-        STRM {strm}/{videos.length}<span className="h-1.5 flex-1 overflow-hidden rounded-full bg-blue-100"><span className="block h-full bg-blue-500" style={{ width: `${100 * emby / videos.length}%` }} /></span>Emby {emby}/{videos.length}<ChevronRight className="h-4 w-4" />
-      </button>}
+      {execution && <DeliveryMeters execution={execution} open={view} />}
     </section>
     <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_30%]">
       <div className="min-w-0 space-y-3">
         <section ref={panel} className={cn(card, 'scroll-mt-20')}>
           {tab === 0 ? <TaskLogPanel {...logProps} tabs={tabs} locate={locate} /> : <>
             <div className="border-b border-slate-200 px-2 sm:px-4">{tabs}</div>
-            {tab === 1 ? <Checks key={target} checks={execution?.checks ?? []} target={isCheck(target) ? target : 'identity'} navigate={view} /> : <Files key={target} execution={execution} target={target} />}
+            {tab === 1 ? <Checks key={target} checks={execution?.checks ?? []} target={isCheck(target) ? target : 'identity'} navigate={view} /> : <Files key={navigation} entering={entering.current} execution={execution} target={target} />}
           </>}
         </section>
         {children}

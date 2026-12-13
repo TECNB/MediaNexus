@@ -11,6 +11,7 @@ import {
 import { ReminderContext } from '@/components/task-center/use-reminders'
 import { PageContainer } from '@/components/layout/page-container'
 import { magnetHint } from '@/components/task-center/execution-format'
+import { retainEvidence } from '@/components/task-center/organization-motion'
 import { TaskExecutionView } from '@/components/task-center/task-execution'
 import { Button } from '@/components/ui/button'
 import {
@@ -233,6 +234,7 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
           shouldPreserveLogs && isSameTask(currentLogs, detail) && currentLogs
             ? {
                 ...detail,
+                execution: retainEvidence(currentLogs.execution, detail.execution),
                 last_warning_or_error_log: detail.last_warning_or_error_log ?? currentLogs.last_warning_or_error_log,
                 logs: currentLogs.logs,
                 logs_has_older: currentLogs.logs_has_older,
