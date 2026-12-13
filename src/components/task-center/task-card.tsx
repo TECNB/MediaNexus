@@ -10,7 +10,7 @@ import './task-card.css'
 
 const products = { MOVIE: '电影', SERIES: '剧集', ANIME: '动漫', ADULT: 'Adult' }
 
-function Poster({ item }: { item: OpenListTaskCenterItem }) {
+export function Poster({ item, compact }: { item: OpenListTaskCenterItem; compact?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null)
   const [poster, setPoster] = useState<string | null>(null)
   const { task_type, id, has_artwork } = item
@@ -38,7 +38,7 @@ function Poster({ item }: { item: OpenListTaskCenterItem }) {
     }
   }, [task_type, id, has_artwork])
   return (
-    <span ref={ref} className="ingest-cover overflow-hidden bg-slate-100 text-slate-400">
+    <span ref={ref} className={compact ? 'grid h-[49px] w-[34px] shrink-0 place-items-center overflow-hidden rounded-md bg-slate-100 text-slate-400 shadow-sm' : 'ingest-cover overflow-hidden bg-slate-100 text-slate-400'}>
       {poster ? (
         <img
           src={poster}
@@ -49,7 +49,7 @@ function Poster({ item }: { item: OpenListTaskCenterItem }) {
           onError={() => setPoster(null)}
         />
       ) : (
-        <Film className="mx-auto mt-[33px]" aria-label="暂无封面" />
+        <Film className={compact ? "size-4" : "mx-auto mt-[33px]"} aria-label="暂无封面" />
       )}
     </span>
   )

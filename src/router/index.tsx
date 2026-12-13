@@ -25,6 +25,7 @@ import { ResourcePublishPage } from '@/pages/resources/publish'
 import { ResourceSearchPage } from '@/pages/resources'
 import { SettingsPage } from '@/pages/settings'
 import { SubtitleManagePage } from '@/pages/subtitles'
+import { TaskAttentionPage } from '@/pages/tasks/attention'
 import { TaskCenterPage } from '@/pages/tasks'
 import { TaskCenterDetailPage } from '@/pages/tasks/detail'
 import { QuarkTaskCenterDetailPage } from '@/pages/tasks/quark-detail'
@@ -75,6 +76,7 @@ export const router = createBrowserRouter([
         element: <LegacyResourceIngestRedirect />,
       },
       { path: 'magnet-ingest', element: <MagnetIngestPage /> },
+      { path: 'tasks/attention', element: <TaskAttentionPage /> },
       { path: 'tasks', element: <TaskCenterPage /> },
       { path: 'tasks/quark/:taskId', element: <QuarkTaskCenterDetailPage /> },
       { path: 'tasks/:taskType/:taskId', element: <TaskCenterDetailPage /> },

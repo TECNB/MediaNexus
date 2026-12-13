@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, LogOut, ShieldCheck, User } from 'lucide-react'
+import { LogOut, ShieldCheck, User } from 'lucide-react'
 
+import { ReminderBell } from '@/components/task-center/reminders'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/lib/use-auth'
@@ -42,19 +43,7 @@ export function AppHeader() {
 
       <TooltipProvider delayDuration={100}>
         <div className="flex items-center gap-2">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="text-slate-500 hover:bg-slate-100 hover:text-slate-950"
-              >
-                <Bell className="h-4 w-4" />
-                <span className="sr-only">通知</span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>通知</TooltipContent>
-          </Tooltip>
+          <ReminderBell />
 
           <Tooltip>
             <TooltipTrigger asChild>

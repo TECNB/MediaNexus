@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type UIEvent } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type UIEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -12,6 +12,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 
+import { ReminderContext } from '@/components/task-center/use-reminders'
 import { PageContainer } from '@/components/layout/page-container'
 import { OperationalLogPanel } from '@/components/operation-log/operational-log-panel'
 import { Button } from '@/components/ui/button'
@@ -146,6 +147,7 @@ function ChildCard({
 }
 
 export function QuarkTaskCenterDetailPage() {
+  const { refresh: refreshReminders } = useContext(ReminderContext)
   const { taskId } = useParams()
   const [detail, setDetail] = useState<QuarkTaskCenterDetail | null>(null)
   const detailRef = useRef<QuarkTaskCenterDetail | null>(null)
@@ -245,11 +247,12 @@ export function QuarkTaskCenterDetailPage() {
     try {
       const result = await retryQuarkTaskCenter(taskId, childIds)
       setActionMessage(result.message)
+      refreshReminders()
       await loadDetail(true)
     } catch (error) {
       setActionMessage(error instanceof Error ? error.message : '重试提交失败，请稍后重试。')
     }
-  }, [loadDetail, taskId])
+  }, [loadDetail, refreshReminders, taskId])
 
   const toggleSubscription = useCallback(async (child: QuarkTaskCenterChild) => {
     if (!taskId) return

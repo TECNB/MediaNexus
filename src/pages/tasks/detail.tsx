@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type UIEvent } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type UIEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -8,6 +8,7 @@ import {
   Send,
 } from 'lucide-react'
 
+import { ReminderContext } from '@/components/task-center/use-reminders'
 import { PageContainer } from '@/components/layout/page-container'
 import { magnetHint } from '@/components/task-center/execution-format'
 import { TaskExecutionView } from '@/components/task-center/task-execution'
@@ -135,6 +136,7 @@ export function TaskCenterDetailPage() {
 }
 
 function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string | null; taskId?: string }) {
+  const { refresh: refreshReminders } = useContext(ReminderContext)
   const navigate = useNavigate()
   const [isPageVisible, setIsPageVisible] = useState(
     () => document.visibilityState === 'visible',
@@ -366,6 +368,7 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
     try {
       const next = await decideOpenListTask(current.task_type, current.id, action, revision, controller.signal)
       if (controller.signal.aborted) return
+      refreshReminders()
       // Keep the contiguous cursor. The decision response can contain just the latest page.
       const previous = detailRef.current ?? current
       const detail = { ...next, logs: previous.logs, logs_has_older: previous.logs_has_older, logs_has_newer: true }
@@ -500,7 +503,10 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
         currentDetail.task_type,
         currentDetail.id,
       )
-      if (mounted.current) navigate(response.detail_path)
+      if (mounted.current) {
+        refreshReminders()
+        navigate(response.detail_path)
+      }
     } catch (error) {
       setRetryError(
         error instanceof Error && error.message.trim()
@@ -533,7 +539,10 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
       const response = await submitManualMagnet(risk => replaceOpenListManualMagnet(
         currentDetail.task_type, currentDetail.id, magnet, risk.accept_unverified_risk,
       ))
-      if (mounted.current && response) navigate(response.detail_path)
+      if (mounted.current && response) {
+        refreshReminders()
+        navigate(response.detail_path)
+      }
     } catch (error) {
       setRetryError(
         error instanceof Error && error.message.trim()
@@ -585,7 +594,10 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
         currentDetail.id,
         downloadLinks,
       )
-      if (mounted.current) navigate(response.detail_path)
+      if (mounted.current) {
+        refreshReminders()
+        navigate(response.detail_path)
+      }
     } catch (error) {
       setAdultBatchError(
         error instanceof Error && error.message.trim()
