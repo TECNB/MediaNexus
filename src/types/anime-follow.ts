@@ -120,3 +120,17 @@ export type AnimeFollowRssChange = {
   group: string | null
   message: string | null
 }
+
+export type AnimeBackfillBatch = {
+  operation_id: string
+  complete: boolean
+  message: string
+  results: Array<{
+    episode: number
+    status: 'SUBMITTED' | 'SKIPPED' | 'VERIFY' | 'FAILED' | 'NOT_FOUND'
+    reason: string
+    group: string | null
+    source: 'CURRENT' | 'HISTORY' | 'OTHER' | null
+    task_id: string | null
+  }>
+}

@@ -1,6 +1,6 @@
 import { getJavaErrorMessage, isJavaRequestCanceledError, javaApiClient } from '@/lib/java-api'
 import type { JavaApiResponse } from '@/types/anime'
-import type { AnimeFollowOverview, AnimeFollowRssChange, AnimeFollowRssPreviewRequest, AnimeFollowSearchResult, AnimeFollowSubscriptionResult } from '@/types/anime-follow'
+import type { AnimeBackfillBatch, AnimeFollowOverview, AnimeFollowRssChange, AnimeFollowRssPreviewRequest, AnimeFollowSearchResult, AnimeFollowSubscriptionResult } from '@/types/anime-follow'
 
 export function getAnimeFollowOverview(signal?: AbortSignal): Promise<AnimeFollowOverview> {
   return request(
@@ -85,5 +85,20 @@ export function inspectFollowState(operationId: string): Promise<FollowStateResu
   return request(
     () => javaApiClient.get<JavaApiResponse<FollowStateResult>>(`${base}/rule-operations/${encodeURIComponent(operationId)}`),
     '启停结果待核实，请稍后查询。',
+  )
+}
+
+export function submitAnimeBackfill(ruleId: number, operationId: string): Promise<AnimeBackfillBatch> {
+  return request(
+    () => javaApiClient.post<JavaApiResponse<AnimeBackfillBatch>>(`${base}/rules/${ruleId}/backfill`,
+      { operation_id: operationId }, { timeout: 120_000 }),
+    '提交结果待核实，请查询原批次。',
+  )
+}
+
+export function readAnimeBackfill(ruleId: number, operationId: string): Promise<AnimeBackfillBatch> {
+  return request(
+    () => javaApiClient.get<JavaApiResponse<AnimeBackfillBatch>>(`${base}/rules/${ruleId}/backfill/${encodeURIComponent(operationId)}`),
+    '批次结果暂不可用，请稍后再查。',
   )
 }
