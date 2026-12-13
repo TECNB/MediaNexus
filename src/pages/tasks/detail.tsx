@@ -24,7 +24,6 @@ import { isJavaRequestCanceledError } from '@/lib/java-api'
 import { submitManualMagnet } from '@/lib/release-selection'
 import { useAuth } from '@/lib/use-auth'
 import { collectTaskLogHistory, sanitizeLogText, structuredLogDetail } from '@/lib/task-log'
-import type { MagnetIngestTaskStatus } from '@/types/magnet-ingest'
 import type {
   TaskDecision,
   OpenListTaskCenterDetail,
@@ -44,12 +43,6 @@ type RetrySubmitAction = 'reuse' | 'replace'
 const DETAIL_POLL_INTERVAL_MS = 2000
 const LOG_PAGE_SIZE = 100
 const supportedTaskTypes = new Set(['movie', 'series', 'anime', 'adult'])
-
-const recoverableStatuses = new Set<MagnetIngestTaskStatus>([
-  'FAILED',
-  'INTERRUPTED',
-  'PARTIAL_SUCCESS',
-])
 
 function normalizeTaskType(value: string | undefined) {
   const normalized = value?.trim().toLowerCase()
@@ -119,33 +112,8 @@ function FailedAdultMagnetsCard({
   )
 }
 
-function canRetryManualMagnet(detail: OpenListTaskCenterDetail) {
-  return (
-    (detail.source_type === 'MANUAL_MAGNET' ||
-      detail.source_type === 'PROWLARR_RELEASE' ||
-      detail.source_type === 'PANSOU') &&
-    detail.task_type !== 'ADULT' &&
-    recoverableStatuses.has(detail.status)
-  )
-}
-
-function canSelectRelease(detail: OpenListTaskCenterDetail) {
-  return (
-    ['MANUAL_MAGNET', 'PROWLARR_RELEASE', 'PANSOU'].includes(detail.source_type) &&
-    (detail.task_type === 'MOVIE' ||
-      detail.task_type === 'SERIES' ||
-      detail.task_type === 'ANIME') &&
-    recoverableStatuses.has(detail.status)
-  )
-}
-
 function canRetryAdultBatch(detail: OpenListTaskCenterDetail) {
-  return (
-    detail.task_type === 'ADULT' &&
-    detail.source_type !== 'JAVDB_AUTOMATION' &&
-    detail.source_type !== 'LTX' &&
-    recoverableStatuses.has(detail.status)
-  )
+  return detail.retry_actions?.includes('ADULT_BATCH')
 }
 
 function batchLabel(link: string, index: number) {
@@ -672,8 +640,8 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
   const detail = pageState.detail
   const isPolling = detail.is_active || detail.logs_has_newer
   const recovering = detail.execution?.actions.some(action => action === 'RECHECK' || action === 'RESUME')
-  const showManualMagnetRetry = !recovering && canRetryManualMagnet(detail)
-  const showReleaseSelection = canSelectRelease(detail)
+  const showManualMagnetRetry = !recovering && detail.retry_actions?.includes('MAGNET')
+  const showReleaseSelection = !recovering && detail.retry_actions?.includes('RELEASE')
   const showAdultBatchRetry = !recovering && canRetryAdultBatch(detail)
   const retrySubmitting = retrySubmitAction !== null
 

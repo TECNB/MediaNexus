@@ -6,7 +6,7 @@ import { listOpenListTaskCenterLogs } from '@/lib/api/task-center'
 import { copyTextToClipboard } from '@/lib/copy-to-clipboard'
 import {
   collectTaskLogHistory, exportTaskLogs, formatLogTime,
-  isTechnicalLog, isWarningLog, sanitizeLogText, structuredLogDetail,
+  isTechnicalLog, isWarningLog, logStageLabel, sanitizeLogText, structuredLogDetail,
   type TaskLogSnapshot,
 } from '@/lib/task-log'
 import { cn } from '@/lib/utils'
@@ -37,7 +37,7 @@ function LogEntry({ log }: { log: OpenListTaskCenterLog }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <span className="font-semibold">{sanitizeLogText(log.level)}</span>
         <time>{formatLogTime(log.created_at)}</time>
-        <span className="break-all font-mono">{sanitizeLogText(log.stage)}</span>
+        <span className="break-all font-mono">{logStageLabel(log.stage)}</span>
         <span className="text-slate-500">#{log.id}</span>
       </div>
       <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 [overflow-wrap:anywhere]">{sanitizeLogText(log.message)}</p>
@@ -59,7 +59,7 @@ function EventRow({ log, link }: { log: OpenListTaskCenterLog; link?: ReactNode 
         {warning ? <AlertTriangle className="h-4 w-4 text-amber-700" /> : <CheckCircle2 className="h-4 w-4 text-emerald-700" />}
       </div>
       <div className="min-w-0 flex-1 pb-4 [overflow-wrap:anywhere]">
-        <b className={warning ? 'text-amber-900' : 'text-slate-900'}>{label || sanitizeLogText(log.stage)}</b>
+        <b className={warning ? 'text-amber-900' : 'text-slate-900'}>{label || logStageLabel(log.stage)}</b>
         {progress ? <>
           <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 font-semibold text-blue-700"><span className="sr-only">下载进度 </span>{progress[1]}%</span>
           <div className="mt-1.5 h-1 w-24 max-w-full overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-500" style={{ width: `${Number(progress[1])}%` }} /></div>

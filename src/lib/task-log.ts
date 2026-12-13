@@ -42,6 +42,20 @@ export function taskStage(stage: string): TaskStage | null {
   return taskStages.find(item => item.key === prefix)?.key ?? null
 }
 
+const phaseNames: Record<string, string> = {
+  identity_confirm: '核对作品身份', replace_confirm: '核对替换版本', missing_confirm: '核对缺集',
+  review: '整理结果待核查', rejected: '已停止', stopped: '整理异常', delivery_failed: '交付失败',
+  strm_delivery: '入库', organization_recovery: '整理恢复', organization_identity_isolated: '身份待核查',
+  submission_safety: '提交前检查', download_recovery: '恢复下载', download_unsettled: '下载结果待核实',
+  organize: '整理', organization_recovery_evidence: '整理恢复依据', pilot_reconciliation: '核对整理结果',
+  partial_success: '部分完成', scheduling: '等待调度', planning: '制定计划', submitted: '已提交', failed: '执行失败', interrupted: '执行中断',
+  mount: '挂载核验', strm: '播放指针核验', emby: '收录核验', complete: '完成',
+}
+
+export function logStageLabel(stage: string) {
+  return phaseNames[stage.toLowerCase()] ?? taskStages.find(item => item.key === taskStage(stage))?.label ?? '其他执行记录'
+}
+
 export function isTaskDelivering(task: Pick<TaskLogSnapshot, 'id' | 'status' | 'stage'>, logs: OpenListTaskCenterLog[] = []) {
   return task.status === 'ORGANIZING' && (
     taskStage(task.stage) === 'delivery' || logs.some(log => log.task_id === task.id && !isTechnicalLog(log) && taskStage(log.stage) === 'delivery')
@@ -109,6 +123,7 @@ export function sanitizeLogText(value: string): string {
   }
   if (sensitiveText.test(decoded)) return '[包含凭据或敏感字段，已隐藏]'
   return decoded
+    .replace(/\b(?:[a-z]+_confirm|delivery_failed|strm_delivery|organization_recovery|organization_identity_isolated)\b/gi, logStageLabel)
     .replace(/(?:https?:\/\/|magnet:|ed2k:\/\/)[^\s<>"']*/gi, '[链接已脱敏]')
     .replace(/\?[^\s<>"']*/g, '[查询参数已脱敏]')
     .replace(/\bBearer\s+\S+/gi, '[认证信息已隐藏]')

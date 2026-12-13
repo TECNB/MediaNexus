@@ -36,7 +36,14 @@ export type OpenListTaskCenterSourceFilter =
   | 'LTX'
   | 'AUTOBANGUMI'
 
+export type TaskState = 'RUNNING' | 'WAITING' | 'ERROR' | 'DONE' | 'STOPPED'
+export type TaskStep = 'CREATE' | 'DOWNLOAD' | 'ORGANIZE' | 'DELIVER' | 'FINISH'
+export type TaskDisplay = { state: TaskState; step: TaskStep | 'UNKNOWN' }
+
 export type OpenListTaskCenterItem = {
+  display: TaskDisplay
+  season: number | null
+  has_artwork: boolean
   task_type: OpenListTaskCenterTaskType
   id: string
   product_type: OpenListTaskCenterProductType
@@ -59,6 +66,7 @@ export type OpenListTaskCenterListData = {
   total: number
   page: number
   page_size: number
+  state_counts: Partial<Record<TaskState, number>>
   all_count: number
   in_progress_count: number
   needs_attention_count: number
@@ -66,6 +74,8 @@ export type OpenListTaskCenterListData = {
 }
 
 export type OpenListTaskCenterListParams = {
+  state?: TaskState
+  step?: TaskStep
   view: OpenListTaskCenterView
   product_type: OpenListTaskCenterProductFilter
   source_type: OpenListTaskCenterSourceFilter
@@ -96,6 +106,7 @@ export type OpenListTaskCenterProgress = {
 }
 
 export type OpenListTaskCenterAttempt = {
+  display: TaskDisplay
   task_type: OpenListTaskCenterTaskType
   id: string
   product_type: OpenListTaskCenterProductType
@@ -145,6 +156,7 @@ export type TaskExecution = {
   message: string | null
   actions: TaskDecision[]
   revision: number | null
+  previous_video_count: number | null
   missing_episodes: number[]
   checks: Array<{
     key: 'identity' | 'episodes' | 'keep' | 'extra'
@@ -157,6 +169,8 @@ export type TaskExecution = {
 }
 
 export type OpenListTaskCenterDetail = {
+  display: TaskDisplay
+  retry_actions: Array<'MAGNET' | 'RELEASE' | 'ADULT_BATCH'>
   execution?: TaskExecution | null
   task_type: OpenListTaskCenterTaskType
   id: string

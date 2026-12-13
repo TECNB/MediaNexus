@@ -1,0 +1,207 @@
+.ingest-card {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 16px;
+  background: white;
+  text-align: left;
+  padding: 13px 16px;
+  margin-top: 10px;
+  border: 1px solid #dfe6ef;
+  border-radius: 15px;
+  box-shadow: 0 2px 5px #17284b04;
+  font-weight: 400;
+}
+.ingest-card:hover {
+  border-color: #abbdd6;
+  background: #fcfdff;
+}
+.ingest-cover {
+  display: block;
+  flex: none;
+  width: 60px;
+  height: 90px;
+  object-fit: cover;
+  border-radius: 7px;
+  box-shadow: 0 2px 5px #12254322;
+}
+.ingest-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.ingest-name {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.36;
+  color: #0f1b32;
+  overflow-wrap: anywhere;
+}
+.ingest-name .season {
+  font-size: 14px;
+  font-weight: 500;
+  color: #52647c;
+  margin-left: 3px;
+}
+.ingest-state,
+.ingest-stage,
+.ingest-meta,
+.ingest-meta time,
+.ingest-arrow {
+  display: flex;
+  align-items: center;
+}
+.ingest-state {
+  gap: 13px;
+}
+.ingest-card .badge {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.45;
+  padding: 4px 9px;
+  gap: 5px;
+  border-radius: 8px;
+}
+.ingest-card .badge svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.2;
+}
+.ingest-stage {
+  font-size: 14px;
+  color: #40536c;
+  font-weight: 550;
+  gap: 5px;
+}
+.ingest-stage svg {
+  color: #5d728e;
+}
+.ingest-meta {
+  font-size: 12px;
+  color: #5c708b;
+  gap: 6px;
+  flex-wrap: wrap;
+  line-height: 1.5;
+}
+.ingest-meta time {
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+  color: #5c708b;
+  font-size: inherit;
+}
+.ingest-meta time:before {
+  content: '';
+  height: 11px;
+  border-left: 1px solid #cdd7e5;
+  margin: 0 5px;
+}
+.ingest-arrow {
+  color: #7a8fa8;
+}
+.ingest-card:hover .ingest-arrow {
+  color: #2559a6;
+}
+.task-bar {
+  flex-wrap: wrap;
+}
+.task-bar .time-toggle {
+  border: 0;
+  background: none;
+  color: #526780;
+  font-weight: 450;
+  padding: 6px 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.task-bar .time-toggle:hover {
+  color: #2559a6;
+}
+@container (max-width:560px) {
+  .ingest-card {
+    position: relative;
+    padding: 11px;
+    gap: 12px;
+    margin-top: 8px;
+  }
+  .ingest-name {
+    font-size: 16px;
+    padding-right: 15px;
+  }
+  .ingest-name .season {
+    font-size: 12px;
+    margin-left: 0;
+  }
+  .ingest-copy {
+    gap: 7px;
+  }
+  .ingest-state {
+    gap: 11px;
+  }
+  .ingest-card .badge {
+    font-size: 13px;
+    padding: 3px 7px;
+  }
+  .ingest-stage {
+    font-size: 13px;
+  }
+  .ingest-arrow {
+    position: absolute;
+    right: 8px;
+    top: 14px;
+  }
+  .ingest-meta {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .ingest-meta time svg {
+    display: none;
+  }
+  .ingest-meta time:before {
+    margin: 0 2px;
+  }
+  .task-bar .time-toggle {
+    font-size: 11px;
+  }
+  .task-bar {
+    gap: 3px;
+  }
+}
+@container (max-width:350px) {
+  .ingest-card {
+    gap: 9px;
+    padding: 9px;
+  }
+  .ingest-name {
+    font-size: 15px;
+  }
+  .task-bar .time-toggle {
+    font-size: 10px;
+  }
+  .task-bar .time-toggle svg {
+    display: none;
+  }
+  .task-bar select {
+    padding: 6px 3px;
+    font-size: 11px;
+  }
+  .task-bar .flex {
+    gap: 4px;
+  }
+  .ingest-meta {
+    font-size: 10px;
+    gap: 3px;
+  }
+  .ingest-arrow {
+    right: 5px;
+    top: 12px;
+  }
+  .ingest-meta time:before {
+    margin: 0;
+  }
+  .ingest-copy {
+    gap: 6px;
+  }
+}

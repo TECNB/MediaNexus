@@ -36,6 +36,8 @@ export async function listOpenListTaskCenterItems(
     >('/api/v1/task-center/openlist-ingest/tasks', {
       params: {
         view: params.view,
+        state: params.state,
+        step: params.step,
         product_type: params.product_type,
         source_type: params.source_type,
         keyword: keyword || undefined,
@@ -480,4 +482,12 @@ export async function updateQuarkTaskSubscription(
       getJavaErrorMessage(error) || '自动更新设置失败，请稍后重试。',
     )
   }
+}
+
+export async function taskPoster(type: OpenListTaskCenterTaskType, id: string, signal: AbortSignal) {
+  const { data } = await javaApiClient.get<JavaApiResponse<string | null>>(
+    `/api/v1/task-center/openlist-ingest/tasks/${type.toLowerCase()}/${encodeURIComponent(id)}/poster`,
+    { signal },
+  )
+  return data.code === 200 ? data.data : null
 }
