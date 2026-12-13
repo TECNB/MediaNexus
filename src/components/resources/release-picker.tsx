@@ -1,12 +1,15 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, Folder, TriangleAlert } from 'lucide-react'
+import { Fragment, useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Check, Folder, Star, LoaderCircle } from 'lucide-react'
 import { formatReleaseSize, formatSizeBytes } from '@/lib/release-size'
-import type { EpisodeMatches, ProwlarrRelease, ReleaseFile } from '@/types/resources'
+import type { EpisodeMatches, ProwlarrRelease, ReleaseFile, ReleaseComparison, ProwlarrReleaseSearchData } from '@/types/resources'
 import { pad, rankReleases, releaseSummary, releaseTags, titleParts } from './release-summary'
+import { ReleaseComparisonProgress } from './release-comparison-progress'
 import './release-picker.css'
 
 type Props = {
   items: ProwlarrRelease[]
+  comparison?: ReleaseComparison | null
+  onUpdate?: (data: ProwlarrReleaseSearchData) => void
   title: string
   original: string | null
   aliases: string[]
@@ -34,9 +37,9 @@ function Modal({ children, close, locked, label, files }: {
   </dialog>
 }
 
-function Title({ release, titles }: { release: ProwlarrRelease; titles: string[] }) {
+function Title({ release, titles, best }: { best: boolean; release: ProwlarrRelease; titles: string[] }) {
   const { prefix, parts } = titleParts(release.title, titles)
-  return <h2 className="original">{prefix && <span className="sub">{prefix}</span>}
+  return <h2 className="original">{best && <span className="best-label"><Star />当前推荐</span>}{prefix && <span className="sub">{prefix}</span>}
     {parts.map((part, i) => i % 2 ? <mark key={i}>{part}</mark> :
       <Fragment key={i}>{part.split('.').map((word, j) => <Fragment key={j}>{j > 0 && <>.<wbr /></>}{word}</Fragment>)}</Fragment>)}
   </h2>
@@ -91,15 +94,51 @@ function price(row: Summary) {
   return row.release.evidence?.total_bytes != null ? formatSizeBytes(row.size) : formatReleaseSize(row.release)
 }
 
-export function ReleasePicker({ items, title, original, aliases, season, busy, disabled, replacement, onSubmit, error }: Props) {
+export function ReleasePicker({ items, comparison, onUpdate, title, original, aliases, season, busy, disabled, replacement, onSubmit, error }: Props) {
   const [filter, setFilter] = useState(0)
   const [sort, setSort] = useState('desc')
   const [matches, setMatches] = useState<Record<string, EpisodeMatches>>({})
-  const [dialog, setDialog] = useState<{ ref: string; mode: 'files' | 'confirm' } | null>(null)
+  const [dialog, setDialog] = useState<{ ref: string; mode: 'files' | 'confirm' | 'reason' } | null>(null)
   const series = season != null
   const rows = items.map(item => releaseSummary(item, series, matches[item.download_ref]))
   const groups = [rows.filter(row => !row.partial), rows.filter(row => row.ready), rows.filter(row => row.partial)]
-  const visible = rankReleases(series ? groups[filter] : rows, sort)
+  const visible = rankReleases(groups[filter], sort)
+  const list = useRef<HTMLDivElement>(null)
+  const anchor = useRef<{ ref: string; offset: number }>()
+  const locating = useRef(false)
+  const pendingRefs = new Set(comparison?.pending_refs)
+  const best = comparison?.recommended_ref
+  const seasonSize = rows.find(row => row.expected)?.expected ?? 0
+  function savePosition() {
+    const box = list.current
+    if (!box || !onUpdate) return
+    const card = Array.from(box.querySelectorAll('article')).find(el => el.offsetTop + el.offsetHeight > box.scrollTop)
+    anchor.current = card?.dataset.ref && box.scrollTop > 0 ? { ref: card.dataset.ref, offset: card.offsetTop - box.scrollTop } : undefined
+  }
+  function locate() {
+    const card = list.current?.querySelector<HTMLElement>('.best')
+    if (!card || !list.current) {
+      locating.current = true
+      setFilter(0)
+      return
+    }
+    locating.current = false
+    list.current.scrollTop = card.offsetTop
+    card.animate?.([{ boxShadow: 'inset 0 0 0 2px #5287eb' }, { boxShadow: 'none' }], 1100)
+    savePosition()
+  }
+  useLayoutEffect(() => {
+    if (locating.current) { locate(); return }
+    const box = list.current
+    const saved = anchor.current
+    if (!box || !saved) return
+    const card = Array.from(box.querySelectorAll('article')).find(el => el.dataset.ref === saved.ref)
+    if (card) box.scrollTop = card.offsetTop - saved.offset
+  })
+  function resetPosition() {
+    anchor.current = undefined
+    if (list.current) list.current.scrollTop = 0
+  }
   const active = rows.find(row => row.release.download_ref === dialog?.ref)
   const context = title + (series ? ' · 第 ' + season + ' 季' : '')
   const close = () => setDialog(null)
@@ -110,42 +149,55 @@ export function ReleasePicker({ items, title, original, aliases, season, busy, d
     else if (active.missing.includes(episode)) next[key] = episode
     else return
     setMatches({ ...matches, [dialog.ref]: next })
-    setFilter(0)
+    if (filter === 1 && !episode) setFilter(0)
     if (episode && active.unresolved.length === 1) close()
   }
 
   return <div className="release-picker">
+    {onUpdate && <ReleaseComparisonProgress comparison={comparison} items={items} ready={groups[1].length}
+      locate={rows.some(row => row.release.download_ref === best) ? locate : undefined} disabled={busy} onUpdate={onUpdate} />}
     <div className="line filters">
-      <div className="row">{series && ['整季候选', '可入库', '分集'].map((text, i) =>
+      <div className="row">{(series ? ['整季候选', '可入库', '分集'] : ['全部资源', '可入库']).map((text, i) =>
         <button key={text} className={filter === i ? 'on' : ''} aria-pressed={filter === i}
-          onClick={() => setFilter(i)}>{text} {groups[i].length}</button>)}</div>
-      <select aria-label="排序" value={sort} onChange={e => setSort(e.target.value)}>
+          onClick={() => { resetPosition(); setFilter(i) }}>{text} {groups[i].length}</button>)}</div>
+      <select aria-label="排序" value={sort} onChange={e => { resetPosition(); setSort(e.target.value) }}>
         <option value="desc">容量从大到小</option>
         {series && <option value="episodes">集数优先</option>}
         <option value="asc">容量从小到大</option>
       </select>
     </div>
+    <div ref={list} onScroll={savePosition} className={onUpdate ? "candidate-list" : undefined}>
     {visible.map(row => {
       const { release, used, expected, pending, ready, label } = row
       const ref = release.download_ref
       const titles = release.evidence?.inventory?.titles ?? [title, original || '', ...aliases]
       const openFiles = () => setDialog({ ref, mode: 'files' })
-      return <article key={ref} className="compact">
-        <Title release={release} titles={titles} />
+      const loading = pendingRefs.has(ref)
+      const failed = !loading && release.evidence?.status === 'UNVERIFIED'
+      const status = loading ? '解析中' : failed ? '暂无法核验' : ready || row.editable || label.startsWith('第 ') ? label
+        : label.includes('年份') ? '年份不符' : /季.*冲突|季.*不符/.test(label) ? '季度不符' : '不符合要求'
+      return <article key={ref} data-ref={ref} className={'compact' + (best === ref ? ' best' : '')}>
+        <Title release={release} titles={titles} best={best === ref} />
         <div className="info"><div className="tags">
           {release.resolution_tags.map(q => <span className="quality" key={q}>{q}</span>)}
           {releaseTags(release).map(tag => <span className="tag" key={tag}>{tag}</span>)}
         </div><b className="num">{price(row)}</b></div>
+        {series && loading && !!seasonSize && <div aria-hidden="true" className="bars animate-pulse"
+          style={{ gridTemplateColumns: "repeat(" + Math.min(80, seasonSize) + ", minmax(0,1fr))" }}>
+          {Array.from({ length: seasonSize }, (_, i) => <i key={i} />)}
+        </div>}
         {series && !!expected && <div className="bars" style={{ gridTemplateColumns: "repeat(" + Math.min(80, expected) + ", minmax(0,1fr))" }} aria-label={used.size + ' 集已匹配，' + row.unresolved.length + ' 个视频待确认'}>
           {row.episodes.map(n => <i key={n} className={used.has(n) ? 'yes' : pending.has(n) ? 'maybe' : ''}
             title={'第 ' + n + ' 集 · ' + (used.has(n) ? '已匹配' : pending.has(n) ? '待确认' : '未匹配')} />)}
         </div>}
         <div className="foot line"><div className="row">
-          {series && <b className="coverage">{used.size} / {expected || '?'} 集</b>}
-          <span className={'status ' + (ready ? '' : label.startsWith('第 ') ? 'partial' : 'warn')}>
-            {ready ? <Check /> : !label.startsWith('第 ') && <TriangleAlert />}{label}
+          {series && !!row.files.length && <b className="coverage">{used.size} / {expected || '?'} 集</b>}
+          <span title={label} className={'status ' + (ready ? '' : row.editable ? 'warn' : 'neutral')}>
+            {ready ? <Check /> : loading && <LoaderCircle className="animate-spin" />}{status}
           </span>
         </div><div className="row">
+          {!loading && !ready && !row.editable && !row.files.length &&
+            <button className="link" onClick={() => setDialog({ ref, mode: 'reason' })}>查看原因</button>}
           {!!row.files.length && <button className="link" onClick={openFiles}><Folder /> {row.files.length} 个文件</button>}
           {ready ? <button className="btn" disabled={busy || disabled} onClick={() => setDialog({ ref, mode: 'confirm' })}>
             {replacement ? '下载新版' : series ? '整季入库' : '电影入库'}
@@ -154,6 +206,12 @@ export function ReleasePicker({ items, title, original, aliases, season, busy, d
       </article>
     })}
     {!visible.length && <article>暂无符合条件的资源。{filter !== 0 && <button className="link" onClick={() => setFilter(0)}>查看整季候选</button>}</article>}
+    {!!visible.length && <p className="list-end">已显示 {visible.length} 条资源</p>}
+    </div>
+    {active && dialog?.mode === 'reason' && <Modal label="核验说明" close={close}>
+      <h2>核验说明</h2><p>{active.release.evidence?.reason || active.label}</p>
+      <button className="btn" onClick={close}>知道了</button>
+    </Modal>}
     {active && dialog?.mode === 'files' && <Modal label="文件清单" close={close} files>
       <div className="line"><h2>{active.editable && !active.ready ? '匹配集号' : '文件清单'}</h2>
         <button className="close" onClick={close}>关闭</button></div>

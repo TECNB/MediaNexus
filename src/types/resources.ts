@@ -176,6 +176,8 @@ export type ReleaseComparison = {
   search_queries: number
   message: string
   recommended_ref: string | null
+  searching?: boolean
+  pending_refs?: string[]
 }
 
 export type ProwlarrRelease = {

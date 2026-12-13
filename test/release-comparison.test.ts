@@ -78,9 +78,9 @@ test('comparison API preserves nullable recommendations, exact routes, signals a
     }
     const progress = await server.ssrLoadModule('/src/components/resources/release-comparison-progress.tsx')
     const markup = renderToStaticMarkup(React.createElement(progress.ReleaseComparisonProgress, { comparison: snapshot.comparison, items: [], onUpdate: () => {} }))
-    assert.match(markup, /比较已暂停/)
-    assert.match(markup, /已查 2 · 待查 3/)
-    assert.match(markup, /继续比较/)
+    assert.match(markup, /部分来源暂不可用/)
+    assert.match(markup, /已处理 2 \/ 5/)
+    assert.match(markup, /重试失败部分/)
     assert.doesNotMatch(markup, /搜索快照|当前推荐/)
 
     t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -95,9 +95,9 @@ test('comparison API preserves nullable recommendations, exact routes, signals a
     const flush = () => new Promise(resolve => setImmediate(resolve))
     api.observeReleaseComparison({ ...snapshot.comparison, status: 'RUNNING' }, { signal: watching.signal, onSnapshot: () => updates++, onError: () => errors++ })
     assert.equal(reads, 0)
-    t.mock.timers.tick(1000); await flush()
+    t.mock.timers.tick(500); await flush()
     assert.equal(reads, 1)
-    t.mock.timers.tick(1000); await flush()
+    t.mock.timers.tick(500); await flush()
     assert.equal(reads, 2)
     t.mock.timers.tick(10_000); await flush()
     assert.equal(reads, 2, 'PAUSED must stop polling and never auto continue')
@@ -126,6 +126,16 @@ test('comparison API preserves nullable recommendations, exact routes, signals a
     finish!({ code: 200, data: snapshot }); await flush()
     assert.equal(updates, 2, 'aborted season/unmount callbacks cannot overwrite current results')
     assert.equal(errors, 1)
+    const closed = new AbortController()
+    const removed: string[] = []
+    javaApiClient.defaults.adapter = async (config: { method: string; url: string }) => {
+      if (config.method === 'delete') removed.push(config.url)
+      return { config, headers: {}, status: 200, statusText: 'OK', data: { code: 200, data: snapshot } }
+    }
+    closed.abort()
+    await assert.rejects(api.firstReleaseBatch(Promise.resolve(snapshot), closed.signal), { name: 'AbortError' })
+    await flush()
+    assert.deepEqual(removed, ['/api/v1/resources/releases/comparisons/a%2Fb'])
     t.mock.timers.reset()
   } finally { await server.close() }
 })

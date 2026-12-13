@@ -25,6 +25,7 @@ import {
   createMovieReleaseOpenListIngest,
   createSeriesReleaseOpenListIngest,
   isRequestCanceledError,
+  firstReleaseBatch,
   refreshMovieReleases,
   refreshSeriesReleases,
   searchMovieReleases,
@@ -326,7 +327,6 @@ export function ResourcePublishPage() {
               year: item.year as number,
               quality: pageState.qualityTag,
             },
-            controller.signal,
           )
         : seriesItem
           ? searchSeriesReleases(
@@ -339,7 +339,6 @@ export function ResourcePublishPage() {
                 season_number: seasonNumber,
                 quality: pageState.qualityTag,
               },
-              controller.signal,
             )
           : Promise.reject(
               new Error(
@@ -347,7 +346,7 @@ export function ResourcePublishPage() {
               ),
             )
 
-    void request
+    void firstReleaseBatch(request, controller.signal)
       .then((data) => {
         if (controller.signal.aborted || releaseSearchRequestIdRef.current !== requestId) {
           return
@@ -510,7 +509,6 @@ export function ResourcePublishPage() {
               year: item.year as number,
               quality: pageState.qualityTag,
             },
-            controller.signal,
           )
         : seriesItem
           ? refreshSeriesReleases(
@@ -523,7 +521,6 @@ export function ResourcePublishPage() {
                 season_number: seasonNumber,
                 quality: pageState.qualityTag,
               },
-              controller.signal,
             )
           : Promise.reject(
               new Error(
@@ -531,7 +528,7 @@ export function ResourcePublishPage() {
               ),
             )
 
-    void request
+    void firstReleaseBatch(request, controller.signal)
       .then((data) => {
         if (controller.signal.aborted || releaseSearchRequestIdRef.current !== requestId) {
           return
@@ -836,7 +833,7 @@ export function ResourcePublishPage() {
         </div>
       </section>
 
-      <ReleaseComparisonProgress key={`${seasonNumber}:${loadState.comparison?.id ?? ''}`} comparison={loadState.comparison} items={loadState.items} disabled={loadState.status === 'loading' || submitState.keys.length > 0} onUpdate={(data) => setLoadState(current => current.comparison?.id === data.comparison?.id ? { ...current, ...data } : current)} />
+      {(retryContextState.context?.task_type === 'ANIME' || pageState.bgmOperation) && <ReleaseComparisonProgress key={`${seasonNumber}:${loadState.comparison?.id ?? ''}`} comparison={loadState.comparison} items={loadState.items} disabled={loadState.status === 'loading' || submitState.keys.length > 0} onUpdate={(data) => setLoadState(current => current.comparison?.id === data.comparison?.id ? { ...current, ...data } : current)} />}
 
       {loadState.status === 'loading' ? (
         <div className="rounded-lg bg-white px-8 py-16 text-center">
@@ -853,6 +850,8 @@ export function ResourcePublishPage() {
         </div>
       ) : retryContextState.context?.task_type !== 'ANIME' && !pageState.bgmOperation ? (
         <ReleasePicker key={loadState.comparison?.id ?? seasonNumber} items={filteredItems} aliases={loadState.query.split(' / ')}
+          comparison={loadState.comparison}
+          onUpdate={data => setLoadState(current => current.comparison?.id === data.comparison?.id ? { ...current, ...data } : current)}
           title={item.title} original={item.original_title} season={mediaType === 'series' ? seasonNumber : null}
           busy={submitState.keys.length > 0} error={submitState.failedRef && submitState.message ? { ref: submitState.failedRef, message: submitState.message } : null}
           onSubmit={(release, matches) => void handleSubmit(release, release.download_ref, matches)} />
@@ -861,12 +860,12 @@ export function ResourcePublishPage() {
           <Database className="mx-auto h-8 w-8 text-slate-300" />
           <p className="mt-4 font-semibold text-slate-950">
             {loadState.items.length === 0
-              ? loadState.comparison && loadState.comparison.status !== 'COMPLETE' ? '候选仍在比较或等待续查' : '没有候选发布资源'
+              ? loadState.comparison && loadState.comparison.status !== 'COMPLETE' ? '候选仍在核验或等待重试' : '没有候选发布资源'
               : '当前筛选下没有发布资源'}
           </p>
           <p className="mt-2 text-sm text-slate-500">
             {loadState.comparison && loadState.comparison.status !== 'COMPLETE'
-              ? '请查看上方进度；暂停不代表没有资源，已查结果会保留。'
+              ? '请查看上方进度；已查结果会保留。'
               : '可以重置筛选或刷新当前查询。'}
           </p>
         </div>

@@ -5,7 +5,7 @@ import { ReleaseReviewBadges, ReleaseReviewDetails } from '@/components/resource
 import { ReleaseComparisonProgress } from '@/components/resources/release-comparison-progress'
 import { isReleaseSelectionDisabled, requiresUnverifiedRisk, unverifiedReleaseWarning } from '@/lib/release-selection'
 import { Button } from '@/components/ui/button'
-import { searchMovieReleases, searchSeriesReleases } from '@/lib/api/resources'
+import { firstReleaseBatch, searchMovieReleases, searchSeriesReleases } from '@/lib/api/resources'
 import { getJavaErrorMessage } from '@/lib/java-api'
 import { cn } from '@/lib/utils'
 import type { BgmCandidate, BgmIdentity, BgmOperation, BgmOperationEntry } from '@/types/bgm-wishlist'
@@ -54,7 +54,7 @@ export function BgmCandidateDialog({ operation, entry, working, onConfirm, onSup
 
   function applySnapshot(data: ProwlarrReleaseSearchData) {
     setComparison(data.comparison ?? null)
-    setResults(data.items.map((release, index) => ({ key: entry.candidates.find(candidate => candidate.release.download_ref === release.download_ref)?.key ?? `search:${index}:${release.indexer_id}:${release.download_ref}`, release })))
+    setResults(data.items.map((release) => ({ key: entry.candidates.find(candidate => candidate.release.download_ref === release.download_ref)?.key ?? `search:${release.indexer_id}:${release.download_ref}`, release })))
   }
 
   async function search() {
@@ -65,9 +65,9 @@ export function BgmCandidateDialog({ operation, entry, working, onConfirm, onSup
     setLoading(true); setError(null); setComparison(null)
     try {
       const common = { tmdb_id: identity.tmdbId, imdb_id: null, title: identity.title, original_title: identity.originalTitle, quality: operation.source.quality, bangumi_title: entry.item.title }
-      const data = identity.mediaType === 'MOVIE'
-        ? await searchMovieReleases({ ...common, year: identity.year! }, controller.signal)
-        : await searchSeriesReleases({ ...common, tvdb_id: null, season_number: identity.seasonNumber! }, controller.signal)
+      const data = await firstReleaseBatch(identity.mediaType === 'MOVIE'
+        ? searchMovieReleases({ ...common, year: identity.year! })
+        : searchSeriesReleases({ ...common, tvdb_id: null, season_number: identity.seasonNumber! }), controller.signal)
       if (controller.signal.aborted) return
       applySnapshot(data)
       setSelectedKey(''); setSearched(true)

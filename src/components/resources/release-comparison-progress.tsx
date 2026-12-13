@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { Button } from '@/components/ui/button'
+import { Check, LoaderCircle, TriangleAlert } from 'lucide-react'
+import './release-picker.css'
 import { continueReleaseComparison, observeReleaseComparison } from '@/lib/api/resources'
 import type { ProwlarrRelease, ProwlarrReleaseSearchData, ReleaseComparison } from '@/types/resources'
 
@@ -9,11 +10,11 @@ type Props = {
   items: ProwlarrRelease[]
   onUpdate: (snapshot: ProwlarrReleaseSearchData) => void
   disabled?: boolean
+  ready?: number
+  locate?: () => void
 }
 
-const statusLabels = { RUNNING: '正在比较', COMPLETE: '本轮比较完成', PAUSED: '比较已暂停', BLOCKED: '比较受阻' }
-
-export function ReleaseComparisonProgress({ comparison, onUpdate, disabled = false }: Props) {
+export function ReleaseComparisonProgress({ comparison, items, ready, locate, onUpdate, disabled = false }: Props) {
   const onUpdateRef = useRef(onUpdate)
   onUpdateRef.current = onUpdate
   const [error, setError] = useState<string | null>(null)
@@ -35,11 +36,27 @@ export function ReleaseComparisonProgress({ comparison, onUpdate, disabled = fal
     observeReleaseComparison({ id, status }, {
       signal: controller.signal,
       onSnapshot: snapshot => onUpdateRef.current(snapshot),
-      onError: () => setError('进度读取失败，已保留已查结果。请重试读取；不会自动续查。'),
+      onError: () => setError('进度读取失败，已保留结果。'),
     })
     return () => controller.abort()
   }, [id, status, disabled, revision])
 
+  const recommended = comparison?.recommended_ref
+  const previous = useRef(recommended)
+  const [notice, setNotice] = useState('')
+  useEffect(() => {
+    if (!recommended || previous.current === recommended) return
+    const changed = previous.current
+    previous.current = recommended
+    if (!changed) return
+    const item = items.find(item => item.download_ref === recommended)
+    setNotice('推荐已更新' + (item?.resolution_tags.length ? '至 ' + item.resolution_tags.join(' · ') : ''))
+  }, [recommended, items])
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 3500)
+    return () => clearTimeout(timer)
+  }, [notice])
   if (!comparison) return null
 
   async function continueComparison() {
@@ -52,17 +69,33 @@ export function ReleaseComparisonProgress({ comparison, onUpdate, disabled = fal
       const snapshot = await continueReleaseComparison(id, controller.signal)
       if (!controller.signal.aborted) onUpdateRef.current(snapshot)
     } catch {
-      if (!controller.signal.aborted) setError('继续比较失败，已保留结果。可再次点击继续比较。')
+      if (!controller.signal.aborted) setError('重试失败，已保留结果。')
     } finally {
       if (!controller.signal.aborted) setBusy(false)
     }
   }
 
-  if (status === 'COMPLETE' && !error) return null
-  return <section className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" aria-label="候选比较进度">
-    <p role="status">{statusLabels[comparison.status]} · 已查 {comparison.checked} · 待查 {comparison.pending}</p>
-    {status === 'BLOCKED' && <p>{comparison.message}</p>}
-    {(comparison.status === 'PAUSED' || comparison.status === 'BLOCKED') && <Button type="button" variant="outline" className="min-h-11" disabled={busy || disabled} onClick={() => void continueComparison()}>{busy ? '正在继续…' : '继续比较'}</Button>}
-    {error && <div role="alert"><p>{error}</p>{comparison.status === 'RUNNING' && <Button type="button" variant="outline" className="mt-2 min-h-11" disabled={disabled} onClick={() => { setError(null); setRevision(value => value + 1) }}>重试读取进度</Button>}</div>}
+  const done = status === 'COMPLETE'
+  const blocked = status === 'BLOCKED' || status === 'PAUSED'
+  const total = comparison.checked + comparison.pending
+  const available = ready ?? items.filter(item => item.evidence?.status === 'RECOMMENDABLE').length
+  const unavailable = items.filter(item => item.evidence?.status === 'UNVERIFIED').length
+  const unsuitable = items.filter(item => item.evidence?.status === 'UNSUITABLE').length
+  const summary = [unavailable && unavailable + ' 条暂无法核验', unsuitable && unsuitable + ' 条不符合要求'].filter(Boolean).join('，')
+  const tip = blocked ? comparison.message : done ? summary || (total ? '已核验全部候选' : '未找到相关资源')
+    : comparison.searching ? '已收到首批资源，其他来源仍在搜索'
+    : available ? '已找到可入库资源，正在核验其余候选' : '正在核验文件清单'
+  const Icon = blocked || error ? TriangleAlert : done ? Check : LoaderCircle
+  return <section className={'release-progress ' + (blocked || error ? 'blocked' : done ? 'done' : 'running')}
+    aria-label="资源核验进度" role="status">
+    <div><strong><Icon size={15} className={Icon === LoaderCircle ? 'animate-spin' : ''} />
+      {error ? '进度读取失败' : blocked ? '部分来源暂不可用' : done ? '核验完成' : comparison.searching ? '正在搜索资源' : '正在核验资源'}
+    </strong><span>已处理 {comparison.checked} / {total}　·　可入库 {available}</span></div>
+    <div className="track"><div style={{ width: (total ? comparison.checked / total * 100 : done ? 100 : 0) + '%' }} /></div>
+    <div><span>{error || notice || tip}</span>
+      {error && status === 'RUNNING' ? <button disabled={disabled} onClick={() => { setError(null); setRevision(value => value + 1) }}>重试读取进度</button>
+        : blocked ? <button disabled={busy || disabled} onClick={() => void continueComparison()}>{busy ? '正在重试…' : '重试失败部分'}</button>
+        : recommended && locate && <button onClick={locate}>定位推荐</button>}
+    </div>
   </section>
 }

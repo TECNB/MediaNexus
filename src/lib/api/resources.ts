@@ -377,7 +377,38 @@ export async function checkQuarkReleaseLinks(
   }
 }
 
-/** Observe one running round; neither a pause nor a transport failure starts another round. */
+function pollDelay(started: number) {
+  return Date.now() - started < 5000 ? 500 : 1000
+}
+
+// Let the start request return its server ID even when superseded, so we can cancel it.
+export async function firstReleaseBatch(request: Promise<ProwlarrReleaseSearchData>, signal: AbortSignal) {
+  let snapshot = await request
+  const id = snapshot.comparison?.id
+  if (!id) return snapshot
+  const cancel = () => {
+    void javaApiClient.delete('/api/v1/resources/releases/comparisons/' + encodeURIComponent(id)).catch(() => {})
+  }
+  if (signal.aborted) {
+    cancel()
+    throw new DOMException('搜索已取消', 'AbortError')
+  }
+  signal.addEventListener('abort', cancel, { once: true })
+  const started = Date.now()
+  while (!snapshot.items.length && snapshot.comparison?.status === 'RUNNING') {
+    await new Promise(resolve => setTimeout(resolve, pollDelay(started)))
+    signal.throwIfAborted()
+    try {
+      snapshot = await getReleaseComparison(id, signal)
+    } catch {
+      signal.throwIfAborted()
+      // Hand the live ID to the progress component for transport recovery.
+      break
+    }
+  }
+  return snapshot
+}
+
 export function observeReleaseComparison(comparison: Pick<ReleaseComparison, 'id' | 'status'>, observer: {
   signal: AbortSignal
   onSnapshot: (snapshot: ProwlarrReleaseSearchData) => void
@@ -385,18 +416,19 @@ export function observeReleaseComparison(comparison: Pick<ReleaseComparison, 'id
 }) {
   const { signal } = observer
   if (comparison.status !== 'RUNNING' || signal.aborted) return
+  const started = Date.now()
   let timer: ReturnType<typeof setTimeout>
   const poll = async () => {
     try {
       const snapshot = await getReleaseComparison(comparison.id, signal)
       if (signal.aborted) return
       observer.onSnapshot(snapshot)
-      if (snapshot.comparison?.status === 'RUNNING' && !signal.aborted) timer = setTimeout(poll, 1000)
+      if (snapshot.comparison?.status === 'RUNNING' && !signal.aborted) timer = setTimeout(poll, pollDelay(started))
     } catch {
       if (!signal.aborted) observer.onError()
     }
   }
-  timer = setTimeout(poll, 1000)
+  timer = setTimeout(poll, pollDelay(started))
   signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
 }
 

@@ -5,7 +5,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Clock3, RefreshCw } from 'lucide-react'
 
 import { PageContainer } from '@/components/layout/page-container'
-import { ReleaseComparisonProgress } from '@/components/resources/release-comparison-progress'
 import { AnimeFollowSearch } from '@/components/resources/anime-follow-search'
 import {
   AnimeModeSwitch,
@@ -33,10 +32,11 @@ import {
   checkMediaLibraryPresence,
   getSeriesSeasons,
   isRequestCanceledError,
-  recommendMovieRelease,
-  recommendSeriesRelease,
-  refreshMovieReleaseRecommendation,
-  refreshSeriesReleaseRecommendation,
+  firstReleaseBatch,
+  searchMovieReleases,
+  searchSeriesReleases,
+  refreshMovieReleases,
+  refreshSeriesReleases,
   searchMovies,
   searchSeries,
 } from '@/lib/api/resources'
@@ -116,6 +116,7 @@ type AutoReleaseConfirmation = {
   comparison?: ReleaseComparison | null
   aliases: string[]
   releases: ProwlarrRelease[]
+  checkingPresence: boolean
   libraryPresence: MediaLibraryPresenceData | null
   submitError?: { ref: string; message: string }
   isSubmitting: boolean
@@ -861,15 +862,16 @@ export function ResourceSearchPage() {
     item: SearchableResourceItem,
     qualityTag: OpenListQualityTag,
     seasonNumber: number | null,
+    refresh = false,
   ) {
     const itemKey = getMediaIngestKey(item)
     const currentIngestState = mediaIngestStates[itemKey]
     const searchSessionId = latestRequestIdRef.current
 
     if (
-      activeMediaIngestKeysRef.current.has(itemKey) ||
+      !refresh && (activeMediaIngestKeysRef.current.has(itemKey) ||
       currentIngestState?.status === 'loading' ||
-      currentIngestState?.status === 'success'
+      currentIngestState?.status === 'success')
     ) {
       return
     }
@@ -912,8 +914,19 @@ export function ResourceSearchPage() {
     const seriesItem = isSeriesSearchItem(item) ? item : null
     const taskProductType =
       mediaType === 'series' && category === 'anime' ? 'ANIME' : 'SERIES'
+    for (const [key, previous] of recommendationControllersRef.current) {
+      previous.abort()
+      activeMediaIngestKeysRef.current.delete(key)
+      setMediaIngestStates(states => {
+        if (states[key]?.status !== 'loading') return states
+        const next = { ...states }
+        delete next[key]
+        return next
+      })
+    }
+    recommendationControllersRef.current.clear()
+    setAutoReleaseConfirmation(null)
     activeMediaIngestKeysRef.current.add(itemKey)
-    recommendationControllersRef.current.get(itemKey)?.abort()
     const controller = new AbortController()
     recommendationControllersRef.current.set(itemKey, controller)
     setMediaIngestStates((currentStates) => ({
@@ -927,16 +940,16 @@ export function ResourceSearchPage() {
 
     const releaseRequest =
       mediaType === 'movie'
-        ? recommendMovieRelease({
+        ? (refresh ? refreshMovieReleases : searchMovieReleases)({
             tmdb_id: item.tmdb_id,
             imdb_id: item.imdb_id,
             title: item.title,
             original_title: item.original_title,
             year: item.year as number,
             quality: qualityTag,
-          }, controller.signal)
+          })
         : seriesItem
-          ? recommendSeriesRelease({
+          ? (refresh ? refreshSeriesReleases : searchSeriesReleases)({
               tvdb_id: seriesItem.tvdb_id,
               tmdb_id: seriesItem.tmdb_id,
               imdb_id: seriesItem.imdb_id,
@@ -944,7 +957,7 @@ export function ResourceSearchPage() {
               original_title: seriesItem.original_title,
               season_number: seasonNumber ?? 1,
               quality: qualityTag,
-            }, controller.signal)
+            })
           : Promise.reject(
               new Error(
                 isAnimeSeasonIngest
@@ -960,8 +973,8 @@ export function ResourceSearchPage() {
       season_number: mediaType === 'series' ? seasonNumber : null,
     }).catch(() => null)
 
-    void Promise.all([releaseRequest, presenceRequest])
-      .then(([{ items: releases, comparison, query }, libraryPresence]) => {
+    void firstReleaseBatch(releaseRequest, controller.signal)
+      .then(({ items: releases, comparison, query }) => {
         if (controller.signal.aborted || latestRequestIdRef.current !== searchSessionId) {
           return
         }
@@ -983,8 +996,14 @@ export function ResourceSearchPage() {
           releases,
           aliases: query.split(' / '),
           comparison,
-          libraryPresence,
+          libraryPresence: null,
+          checkingPresence: true,
           isSubmitting: false,
+        })
+        void presenceRequest.then(libraryPresence => {
+          if (controller.signal.aborted) return
+          setAutoReleaseConfirmation(current => current?.comparison?.id === comparison?.id && current
+            ? { ...current, libraryPresence, checkingPresence: false } : current)
         })
       })
       .catch((error) => {
@@ -1030,95 +1049,14 @@ export function ResourceSearchPage() {
       return
     }
 
-    const selection = autoReleaseConfirmation
-    const searchSessionId = latestRequestIdRef.current
-    recommendationControllersRef.current.get(selection.itemKey)?.abort()
-    const controller = new AbortController()
-    recommendationControllersRef.current.set(selection.itemKey, controller)
-    const seriesItem = isSeriesSearchItem(selection.item)
-      ? selection.item
-      : null
-
-    setAutoReleaseConfirmation(null)
-    setMediaIngestStates((currentStates) => ({
-      ...currentStates,
-      [selection.itemKey]: {
-        status: 'loading',
-        message: '正在重新搜索最新发布…',
-        startedAt: Date.now(),
-      },
-    }))
-
-    const refreshRequest =
-      selection.mediaType === 'movie'
-        ? refreshMovieReleaseRecommendation({
-            tmdb_id: selection.item.tmdb_id,
-            imdb_id: selection.item.imdb_id,
-            title: selection.item.title,
-            original_title: selection.item.original_title,
-            year: selection.item.year as number,
-            quality: selection.qualityTag,
-          }, controller.signal)
-        : seriesItem
-          ? refreshSeriesReleaseRecommendation({
-              tvdb_id: seriesItem.tvdb_id,
-              tmdb_id: seriesItem.tmdb_id,
-              imdb_id: seriesItem.imdb_id,
-              title: seriesItem.title,
-              original_title: seriesItem.original_title,
-              season_number: selection.seasonNumber ?? 1,
-              quality: selection.qualityTag,
-            }, controller.signal)
-          : Promise.reject(new Error('缺少剧集资源信息。'))
-
-    void refreshRequest
-      .then((data) => {
-        if (controller.signal.aborted || latestRequestIdRef.current !== searchSessionId) {
-          return
-        }
-
-        setMediaIngestStates((currentStates) => ({
-          ...currentStates,
-          [selection.itemKey]: {
-            status: 'loading',
-            message: '请确认刷新后的发布资源。',
-          },
-        }))
-        setAutoReleaseConfirmation({
-          ...selection,
-          aliases: data.query.split(' / '),
-          releases: data.items,
-          comparison: data.comparison,
-          submitError: undefined,
-          isSubmitting: false,
-        })
-      })
-      .catch((error) => {
-        if (controller.signal.aborted || latestRequestIdRef.current !== searchSessionId) {
-          return
-        }
-
-        activeMediaIngestKeysRef.current.delete(selection.itemKey)
-        const message =
-          error instanceof Error && error.message.trim()
-            ? error.message.trim()
-            : '发布资源刷新失败，请稍后重试。'
-
-        setMediaIngestStates((currentStates) => ({
-          ...currentStates,
-          [selection.itemKey]: {
-            status: 'error',
-            message,
-          },
-        }))
-        setToastMessage(message)
-      })
+    const { item, qualityTag, seasonNumber } = autoReleaseConfirmation
+    handleOpenListIngest(item, qualityTag, seasonNumber, true)
   }
 
   function handleConfirmAutoRelease(release: ProwlarrRelease, matches: EpisodeMatches) {
     if (!autoReleaseConfirmation || autoReleaseConfirmation.isSubmitting) return
     const selection = autoReleaseConfirmation
-    if (selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled)) return
+    if (selection.checkingPresence || selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled)) return
     const commonPayload = {
       title: selection.item.title,
       original_title: selection.item.original_title,
@@ -1154,8 +1092,11 @@ export function ResourceSearchPage() {
       },
     }))
 
+    const owner = recommendationControllersRef.current.get(selection.itemKey)
     void request
       .then((task) => {
+        if (owner?.signal.aborted) return
+        owner?.abort()
         const message = '入库任务已创建'
 
         setMediaIngestStates((currentStates) => ({
@@ -1171,6 +1112,7 @@ export function ResourceSearchPage() {
         navigate(getTaskRoute(selection.mediaType, task.id))
       })
       .catch((error) => {
+        if (owner?.signal.aborted) return
         const message =
           error instanceof Error && error.message.trim()
             ? error.message.trim()
@@ -1413,7 +1355,7 @@ export function ResourceSearchPage() {
           <div className="release-picker">
             <header className="line">
               <div><h1>{selection.item.title} <small>{selection.item.year}</small></h1>
-                <div className="sub">{selection.seasonNumber != null && <>第 {selection.seasonNumber} 季 · {expected && <>共 {expected} 集 · </>}</>}目标 {selection.qualityTag}</div>
+                <div className="sub">{selection.seasonNumber == null ? '电影 · ' : <>第 {selection.seasonNumber} 季 · {expected && <>共 {expected} 集 · </>}</>}目标 {selection.qualityTag}</div>
               </div>
               <div className="row shrink-0">
                 <button className="sub" disabled={selection.isSubmitting} onClick={handleRefreshAutoReleaseRecommendation}><RefreshCw className="inline-block" /> 刷新</button>
@@ -1421,11 +1363,7 @@ export function ResourceSearchPage() {
               </div>
             </header>
           </div>
-          <ReleaseComparisonProgress key={selection.comparison?.id ?? selection.itemKey} comparison={selection.comparison} items={selection.releases}
-            disabled={selection.isSubmitting} onUpdate={data => setAutoReleaseConfirmation(current => {
-              if (!current || current.comparison?.id !== data.comparison?.id) return current
-              return { ...current, releases: data.items, comparison: data.comparison }
-            })} />
+          {selection.checkingPresence && <p className="mb-2 text-xs text-muted-foreground">正在核对媒体库…</p>}
           {selection.libraryPresence?.replacement_conflict ? (
             <p role="alert" className="mt-5 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{selection.libraryPresence.replacement_conflict}</p>
           ) : selection.libraryPresence?.exists ? (
@@ -1442,8 +1380,12 @@ export function ResourceSearchPage() {
 
           <ReleasePicker key={selection.comparison?.id ?? selection.itemKey} items={selection.releases} aliases={selection.aliases}
             title={selection.item.title} original={selection.item.original_title} season={selection.seasonNumber}
+            comparison={selection.comparison} onUpdate={data => setAutoReleaseConfirmation(current => {
+              if (!current || current.comparison?.id !== data.comparison?.id) return current
+              return { ...current, releases: data.items, comparison: data.comparison }
+            })}
             busy={selection.isSubmitting} error={selection.submitError} replacement={selection.libraryPresence?.exists}
-            disabled={Boolean(selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled))}
+            disabled={Boolean(selection.checkingPresence || selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled))}
             onSubmit={handleConfirmAutoRelease} />
         </div>
       </div>
