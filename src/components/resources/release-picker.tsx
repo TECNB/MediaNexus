@@ -1,7 +1,9 @@
+import { useAuth } from '@/lib/use-auth'
+import { Combination, Versions } from './episode-selection'
 import { Fragment, useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, Folder, Star, LoaderCircle } from 'lucide-react'
 import { formatReleaseSize, formatSizeBytes } from '@/lib/release-size'
-import type { EpisodeMatches, ProwlarrRelease, ReleaseFile, ReleaseComparison, ProwlarrReleaseSearchData } from '@/types/resources'
+import type { EpisodeMatches, ReleasePart, ProwlarrRelease, ReleaseFile, ReleaseComparison, ProwlarrReleaseSearchData } from '@/types/resources'
 import { pad, rankReleases, releaseSummary, releaseTags, titleParts } from './release-summary'
 import { ReleaseComparisonProgress } from './release-comparison-progress'
 import './release-picker.css'
@@ -18,7 +20,9 @@ type Props = {
   busy: boolean
   error?: { ref: string; message: string } | null
   replacement?: boolean
-  onSubmit: (release: ProwlarrRelease, matches: EpisodeMatches) => void
+  retryEpisodes?: string | null
+  retry?: boolean
+  onSubmit: (release: ProwlarrRelease, matches: EpisodeMatches, parts?: ReleasePart[]) => void
 }
 type Summary = ReturnType<typeof releaseSummary>
 
@@ -45,15 +49,19 @@ function Title({ release, titles, best }: { best: boolean; release: ProwlarrRele
   </h2>
 }
 
-function FileList({ row, change }: { row: Summary; change: (key: string, n?: number) => void }) {
+function FileList({ row, change, toggle }: {
+  row: Summary; change: (key: string, n?: number) => void; toggle?: (episode: number) => void
+}) {
   const [choices, setChoices] = useState<EpisodeMatches>({})
   const problems = row.files.filter(file => file.kind === 'UNKNOWN' && !(file.key && row.matches[file.key]))
-  const matched = row.files.filter(file => file.kind !== 'DISCARD' && (file.kind !== 'UNKNOWN' || (file.key && row.matches[file.key])))
+  const matched = row.files.filter(file => !(row.editable && row.selectable && file.kind === 'VIDEO' && row.duplicates.some(([n]) => n === file.episode)) && file.kind !== 'DISCARD' && (file.kind !== 'UNKNOWN' || (file.key && row.matches[file.key])))
   const excluded = row.files.filter(file => file.kind === 'DISCARD')
   function fileLine(file: ReleaseFile) {
-    const assigned = file.key && row.matches[file.key]
+    const assigned = file.kind === 'UNKNOWN' && file.key && row.matches[file.key]
     const n = assigned || file.episode
     return <div className="line file" key={file.path}>
+      {toggle && file.kind === 'VIDEO' && !!n && <input type="checkbox" aria-label={'入库第 ' + n + ' 集'}
+        checked={!row.omitted.includes(n)} onChange={() => toggle(n)} />}
       <span>{file.path}</span><small>{formatSizeBytes(file.bytes)}</small>
       {n ? <b>第 {pad(n)} 集</b> : <small>{file.reason}</small>}
       {assigned && <button className="editLink" onClick={() => change(file.key!)}>撤销</button>}
@@ -73,7 +81,7 @@ function FileList({ row, change }: { row: Summary; change: (key: string, n?: num
           <select aria-label={'为 ' + file.path + ' 指定集号'} value={valid ? choice : ''}
             onChange={e => setChoices({ ...choices, [key]: Number(e.target.value) })}>
             <option value="">选择集号</option>
-            {row.episodes.map(n => <option key={n} value={n} disabled={row.used.has(n)}>
+            {row.episodes.map(n => <option key={n} value={n} disabled={row.used.has(n) || row.versions.has(n)}>
               第 {pad(n)} 集{row.used.has(n) && '（已匹配）'}
             </option>)}
           </select>
@@ -83,7 +91,7 @@ function FileList({ row, change }: { row: Summary; change: (key: string, n?: num
     })}
     {!problems.length && row.missing.length > 0 && <p className="sub">缺第 {row.missing.map(pad).join('、')} 集</p>}
     {matched.length > 0 && (row.expected ? <details className="more">
-      <summary>{problems.length ? '其余 ' : ''}{matched.length} 个已匹配文件</summary>
+      <summary>{problems.length ? '其余 ' : ''}{matched.length} 个已匹配文件{toggle && ' · 可选择集数'}</summary>
       <div className="scroll">{matched.map(fileLine)}</div>
     </details> : <div className="scroll">{matched.map(fileLine)}</div>)}
     {!!excluded.length && <details><summary>{excluded.length} 个已排除附件</summary>{excluded.map(fileLine)}</details>}
@@ -94,13 +102,25 @@ function price(row: Summary) {
   return row.release.evidence?.total_bytes != null ? formatSizeBytes(row.size) : formatReleaseSize(row.release)
 }
 
-export function ReleasePicker({ items, comparison, onUpdate, title, original, aliases, season, busy, disabled, replacement, onSubmit, error }: Props) {
+export function ReleasePicker({ items, comparison, onUpdate, title, original, aliases, season, busy, disabled, replacement, onSubmit, error, retry, retryEpisodes }: Props) {
+  const { user } = useAuth()
+  const [omitted, setOmitted] = useState<Record<string, number[]>>({})
+  const [confirmed, setConfirmed] = useState<Record<string, boolean>>({})
+  const [combining, setCombining] = useState(false)
+  const [submitting, setSubmitting] = useState('')
   const [filter, setFilter] = useState(0)
   const [sort, setSort] = useState('desc')
   const [matches, setMatches] = useState<Record<string, EpisodeMatches>>({})
   const [dialog, setDialog] = useState<{ ref: string; mode: 'files' | 'confirm' | 'reason' } | null>(null)
   const series = season != null
-  const rows = items.map(item => releaseSummary(item, series, matches[item.download_ref]))
+  const rows = items.map(item => releaseSummary(item, series, matches[item.download_ref],
+    confirmed[item.download_ref], user?.role === 'ADMIN', retryEpisodes, omitted[item.download_ref]))
+  const packs = rows.filter(row => row.partial && row.ready && row.selectable)
+  function submit(row: Summary, parts?: ReleasePart[]) {
+    if (busy || disabled || !row.ready) return
+    setSubmitting(row.release.download_ref)
+    onSubmit(row.release, row.matches, parts ?? (row.selectable ? [{ release: row.release, selection: row.selection }] : undefined))
+  }
   const groups = [rows.filter(row => !row.partial), rows.filter(row => row.ready), rows.filter(row => row.partial)]
   const visible = rankReleases(groups[filter], sort)
   const list = useRef<HTMLDivElement>(null)
@@ -146,16 +166,17 @@ export function ReleasePicker({ items, comparison, onUpdate, title, original, al
     if (!active || !dialog) return
     const next = { ...active.matches }
     if (episode == null) delete next[key]
-    else if (active.missing.includes(episode)) next[key] = episode
+    else if (active.missing.includes(episode) && !active.versions.has(episode)) next[key] = episode
     else return
     setMatches({ ...matches, [dialog.ref]: next })
     if (filter === 1 && !episode) setFilter(0)
-    if (episode && active.unresolved.length === 1) close()
+    if (episode && active.unresolved.length === 1 && !active.selectable) close()
   }
 
   return <div className="release-picker">
     {onUpdate && <ReleaseComparisonProgress comparison={comparison} items={items} ready={groups[1].length}
       locate={rows.some(row => row.release.download_ref === best) ? locate : undefined} disabled={busy} onUpdate={onUpdate} />}
+    {retryEpisodes && <p className="sub">重新选择覆盖第 {retryEpisodes} 集的资源，仅重试这些集号。</p>}
     <div className="line filters">
       <div className="row">{(series ? ['整季候选', '可入库', '分集'] : ['全部资源', '可入库']).map((text, i) =>
         <button key={text} className={filter === i ? 'on' : ''} aria-pressed={filter === i}
@@ -166,6 +187,14 @@ export function ReleasePicker({ items, comparison, onUpdate, title, original, al
         <option value="asc">容量从小到大</option>
       </select>
     </div>
+    {!retry && filter === 2 && packs.length > 1 && <div className="line bundle">
+      <span className="sub">{packs.length} 个资源 · 覆盖 {new Set(packs.flatMap(row => [...row.used])).size} / {seasonSize} 集</span>
+      <button className="btn" disabled={busy} onClick={() => setCombining(true)}>组合入库</button>
+    </div>}
+    {combining && <Modal files label="组合入库" close={() => setCombining(false)} locked={busy}>
+      <Combination packs={packs} context={context} busy={busy} disabled={disabled} error={error?.message}
+        close={() => setCombining(false)} submit={parts => submit(packs.find(row => row.release === parts[0].release)!, parts)} />
+    </Modal>}
     <div ref={list} onScroll={savePosition} className={onUpdate ? "candidate-list" : undefined}>
     {visible.map(row => {
       const { release, used, expected, pending, ready, label } = row
@@ -174,7 +203,7 @@ export function ReleasePicker({ items, comparison, onUpdate, title, original, al
       const openFiles = () => setDialog({ ref, mode: 'files' })
       const loading = pendingRefs.has(ref)
       const failed = !loading && release.evidence?.status === 'UNVERIFIED'
-      const status = loading ? '解析中' : failed ? '暂无法核验' : ready || row.editable || label.startsWith('第 ') ? label
+      const status = loading ? '解析中' : series ? label : failed ? '暂无法核验' : ready || row.editable || label.startsWith('第 ') ? label
         : label.includes('年份') ? '年份不符' : /季.*冲突|季.*不符/.test(label) ? '季度不符' : '不符合要求'
       return <article key={ref} data-ref={ref} className={'compact' + (best === ref ? ' best' : '')}>
         <Title release={release} titles={titles} best={best === ref} />
@@ -199,10 +228,14 @@ export function ReleasePicker({ items, comparison, onUpdate, title, original, al
           {!loading && !ready && !row.editable && !row.files.length &&
             <button className="link" onClick={() => setDialog({ ref, mode: 'reason' })}>查看原因</button>}
           {!!row.files.length && <button className="link" onClick={openFiles}><Folder /> {row.files.length} 个文件</button>}
-          {ready ? <button className="btn" disabled={busy || disabled} onClick={() => setDialog({ ref, mode: 'confirm' })}>
-            {replacement ? '下载新版' : series ? '整季入库' : '电影入库'}
-          </button> : row.editable && <button className="btn secondary" onClick={openFiles}>匹配集号</button>}
+          {ready ? <button className="btn" disabled={busy || disabled || loading} onClick={() => series ? submit(row) : setDialog({ ref, mode: 'confirm' })}>
+            {busy && submitting === ref ? '正在提交…' : series && row.missing.length ? '分集入库' : replacement ? '下载新版' : series ? '整季入库' : '电影入库'}
+          </button> : row.editable && <button className="btn secondary" onClick={openFiles}>
+            {row.conflict ? '管理员处理' : row.requiresConfirmation && !confirmed[ref] ? '确认季度' : row.duplicates.length ? '选择版本' : '匹配集号'}
+          </button>}
         </div></div>
+        {series && ready && !!row.missing.length && <p className="sub">本次缺第 {row.missing.map(pad).join('、')} 集，可后续补齐。</p>}
+        {series && error?.ref === ref && <div className="error" role="alert">{error.message}</div>}
       </article>
     })}
     {!visible.length && <article>暂无符合条件的资源。{filter !== 0 && <button className="link" onClick={() => setFilter(0)}>查看整季候选</button>}</article>}
@@ -213,10 +246,25 @@ export function ReleasePicker({ items, comparison, onUpdate, title, original, al
       <button className="btn" onClick={close}>知道了</button>
     </Modal>}
     {active && dialog?.mode === 'files' && <Modal label="文件清单" close={close} files>
-      <div className="line"><h2>{active.editable && !active.ready ? '匹配集号' : '文件清单'}</h2>
+      <div className="line"><h2>文件清单</h2>
         <button className="close" onClick={close}>关闭</button></div>
       <div className="sub">{context} · {active.release.indexer} · {price(active)}</div>
-      <FileList row={active} change={change} />
+      <p className="sub">{active.release.evidence?.reason}</p>
+      {active.editable && active.requiresConfirmation && <label className="line bundle">
+        <input type="checkbox" checked={!!confirmed[dialog.ref]} onChange={e => setConfirmed({ ...confirmed, [dialog.ref]: e.target.checked })} />
+        <span>{active.conflict ? '管理员已核对冲突，明确指定目标为' : '确认资源属于'}《{title}》第 {season} 季</span>
+      </label>}
+      {active.selectable && active.editable && !!active.duplicates.length &&
+        <Versions row={active} update={next => setMatches({ ...matches, [dialog.ref]: next })} />}
+      <FileList row={active} change={change} toggle={active.selectable && !retry && active.authorized &&
+        (active.editable || active.release.evidence?.status === 'RECOMMENDABLE') ? episode => {
+          const next = active.omitted.includes(episode) ? active.omitted.filter(n => n !== episode) : [...active.omitted, episode]
+          setOmitted({ ...omitted, [dialog.ref]: next })
+        } : undefined} />
+      {active.selectable && (active.editable || active.release.evidence?.status === 'RECOMMENDABLE') && <div className="line bundle">
+        <small>已选 {active.used.size} / {active.expected} 集</small>
+        <button className="btn" disabled={!active.ready} onClick={close}>确认选择</button>
+      </div>}
     </Modal>}
     {active && dialog?.mode === 'confirm' && <Modal label="确认入库" close={close} locked={busy}>
       <h2>{replacement ? '确认下载新版' : '确认入库'}</h2>

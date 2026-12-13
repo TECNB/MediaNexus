@@ -41,6 +41,7 @@ export type TaskStep = 'CREATE' | 'DOWNLOAD' | 'ORGANIZE' | 'DELIVER' | 'FINISH'
 export type TaskDisplay = { state: TaskState; step: TaskStep | 'UNKNOWN' }
 
 export type OpenListTaskCenterItem = {
+  packages?: { id: string; title: string; episodes: string; display: TaskDisplay; error: string | null; detail_path: string }[]
   display: TaskDisplay
   season: number | null
   has_artwork: boolean
@@ -219,6 +220,7 @@ export type OpenListManualMagnetRetryResult = {
 }
 
 export type OpenListReleaseRetryContext = {
+  selected_episodes?: string | null
   tmdb_id: number | null
   task_type: 'MOVIE' | 'SERIES' | 'ANIME'
   task_id: string

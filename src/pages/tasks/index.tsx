@@ -290,7 +290,7 @@ export function TaskCenterPage() {
   const cards = (group?: TaskState) =>
     data?.items
       .filter((item) => !group || item.display?.state === group)
-      .map((item) => <TaskCard key={item.detail_path} {...{ item, relative, now, paths, remember }} />)
+      .map((item) => <TaskCard key={item.packages?.length ? item.id : item.detail_path} {...{ item, relative, now, paths, remember }} />)
 
   return (
     <section className="mx-auto max-w-[1240px] [container-type:inline-size]">

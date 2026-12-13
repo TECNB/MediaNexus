@@ -1,5 +1,5 @@
 import { ReleasePicker } from '@/components/resources/release-picker'
-import type { EpisodeMatches } from '@/types/resources'
+import type { EpisodeMatches, ReleasePart } from '@/types/resources'
 import { formatSizeBytes } from '@/lib/release-size'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -24,6 +24,7 @@ import { SelectControl } from '@/components/ui/form-control'
 import {
   createMovieReleaseOpenListIngest,
   createSeriesReleaseOpenListIngest,
+  submitSeriesParts,
   isRequestCanceledError,
   firstReleaseBatch,
   refreshMovieReleases,
@@ -563,7 +564,7 @@ export function ResourcePublishPage() {
       })
   }
 
-  async function handleSubmit(release: ProwlarrRelease, key: string, matches?: EpisodeMatches) {
+  async function handleSubmit(release: ProwlarrRelease, key: string, matches?: EpisodeMatches, parts?: ReleasePart[]) {
     if (mediaType !== 'movie' && mediaType !== 'series') {
       return
     }
@@ -629,12 +630,17 @@ export function ResourcePublishPage() {
           release,
           acceptUnverifiedRisk,
           activeMediaType === 'series' ? matches : undefined,
+          parts?.[0]?.selection,
         ).then((task) => task.detail_path)
       : activeMediaType === 'movie'
         ? createMovieReleaseOpenListIngest({
             ...commonPayload,
             year: item!.year as number,
           }).then((task) => getTaskRoute(activeMediaType, task.id))
+        : parts ? submitSeriesParts({
+            title: item!.title, original_title: item!.original_title, tmdb_id: item!.tmdb_id,
+            season_number: seasonNumber, task_product_type: pageState?.taskProductType ?? 'SERIES',
+          }, parts).then(task => parts.length > 1 ? '/tasks' : getTaskRoute(activeMediaType, task.id))
         : createSeriesReleaseOpenListIngest({
             ...commonPayload,
             season_number: seasonNumber,
@@ -854,7 +860,8 @@ export function ResourcePublishPage() {
           onUpdate={data => setLoadState(current => current.comparison?.id === data.comparison?.id ? { ...current, ...data } : current)}
           title={item.title} original={item.original_title} season={mediaType === 'series' ? seasonNumber : null}
           busy={submitState.keys.length > 0} error={submitState.failedRef && submitState.message ? { ref: submitState.failedRef, message: submitState.message } : null}
-          onSubmit={(release, matches) => void handleSubmit(release, release.download_ref, matches)} />
+          retry={!!retryContextState.context} retryEpisodes={retryContextState.context?.selected_episodes}
+          onSubmit={(release, matches, parts) => void handleSubmit(release, release.download_ref, matches, parts)} />
       ) : filteredItems.length === 0 ? (
         <div className="rounded-lg bg-white px-8 py-14 text-center">
           <Database className="mx-auto h-8 w-8 text-slate-300" />

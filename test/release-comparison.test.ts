@@ -139,3 +139,26 @@ test('comparison API preserves nullable recommendations, exact routes, signals a
     t.mock.timers.reset()
   } finally { await server.close() }
 })
+
+test('整季一次提交，组合一次发送每包最终文件与确认信息', async () => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  try {
+    const api = await server.ssrLoadModule('/src/lib/api/resources.ts')
+    const { javaApiClient } = await server.ssrLoadModule('/src/lib/java-api.ts')
+    const calls: { url: string; data: any }[] = []
+    javaApiClient.defaults.adapter = async (config: { data: string; url: string }) => {
+      calls.push({ url: config.url, data: JSON.parse(config.data) })
+      return { config, headers: {}, status: 200, statusText: 'OK', data: { code: 200, data: { id: 'task' } } }
+    }
+    const target = { title: '剧集', tmdb_id: 10, season_number: 1, task_product_type: 'SERIES' }
+    const parts = [1, 2].map(n => ({ release: { download_ref: 'ref' + n, title: '剧集' },
+      selection: { files: { ['file' + n]: n }, confirm_season: true, override_identity: false } }))
+    await api.submitSeriesParts(target, parts.slice(0, 1))
+    await api.submitSeriesParts(target, parts)
+    assert.equal(calls.length, 2)
+    assert.equal(calls[0].url, '/api/v1/resources/series/releases/openlist-ingest')
+    assert.deepEqual(calls[0].data.selection, parts[0].selection)
+    assert.equal(calls[1].url, '/api/v1/resources/series/releases/combination')
+    assert.deepEqual(calls[1].data.packages.map((p: { selection: unknown }) => p.selection), parts.map(p => p.selection))
+  } finally { await server.close() }
+})

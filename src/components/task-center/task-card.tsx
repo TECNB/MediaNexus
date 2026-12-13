@@ -13,7 +13,8 @@ const products = { MOVIE: '电影', SERIES: '剧集', ANIME: '动漫', ADULT: 'A
 export function Poster({ item, compact }: { item: OpenListTaskCenterItem; compact?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null)
   const [poster, setPoster] = useState<string | null>(null)
-  const { task_type, id, has_artwork } = item
+  const { task_type, has_artwork } = item
+  const id = item.packages?.[0]?.id ?? item.id
   useEffect(() => {
     if (!has_artwork || !ref.current) return
     const controller = new AbortController()
@@ -77,6 +78,26 @@ export function TaskCard({
     .filter(Boolean)
     .join(' · ')
   const updated = item.updated_at ?? item.created_at
+  if (item.packages?.length) return <details className="rounded-xl border bg-card">
+    <summary className="ingest-card cursor-pointer">
+      <Poster item={item} />
+      <span className="ingest-copy">
+        <strong className="ingest-name">{workTitle(sanitizeLogText(item.title), item.season)} · 第 {item.season} 季</strong>
+        <span className="ingest-state"><span className={color}><Icon className="inline size-4" /> {label}</span> 组合入库</span>
+        <span className="ingest-meta">{item.progress_summary}</span>
+      </span>
+      <ChevronRight size={18} />
+    </summary>
+    {item.packages.map(part => {
+      const state = presentation(part.display)
+      return <Link className="block break-words border-t p-3 text-sm hover:bg-muted" key={part.id}
+        to={part.detail_path} state={{ paths: item.packages!.map(p => p.detail_path) }} onClick={remember}>
+        <strong>第 {part.episodes} 集 · {state.label} · {state.stage.label}</strong>
+        <div>{sanitizeLogText(part.title)}</div>
+        {part.error && <div className="text-rose-600">{sanitizeLogText(part.error)}</div>}
+      </Link>
+    })}
+  </details>
   return (
     <Link to={item.detail_path} state={{ paths }} onClick={remember} className="ingest-card">
       <Poster item={item} />

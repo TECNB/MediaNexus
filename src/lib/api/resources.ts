@@ -752,6 +752,27 @@ export async function createMovieReleaseOpenListIngest(
   }
 }
 
+export async function submitSeriesParts(
+  target: Pick<CreateSeriesReleaseOpenListIngestPayload, 'title' | 'original_title' | 'tmdb_id' | 'season_number' | 'task_product_type'>,
+  parts: import('@/types/resources').ReleasePart[],
+) {
+  const packages = parts.map(({ release, selection }) => ({
+    ...target, selection, release_title: release.title, indexer: release.indexer, size: release.size,
+    indexer_id: release.indexer_id, download_ref: release.download_ref,
+    resolution_tags: release.resolution_tags, dynamic_range_tags: release.dynamic_range_tags,
+  }))
+  if (packages.length === 1) return createSeriesReleaseOpenListIngest(packages[0])
+  try {
+    const { data } = await javaApiClient.post<JavaApiResponse<{ id: string }>>(
+      '/api/v1/resources/series/releases/combination', { packages },
+    )
+    if (data.code !== 200 || !data.data?.id) throw new Error(data.message || '组合入库失败')
+    return data.data
+  } catch (error) {
+    throw new Error(getJavaErrorMessage(error) || '组合入库失败，请核对所选资源。')
+  }
+}
+
 export async function createSeriesReleaseOpenListIngest(
   payload: CreateSeriesReleaseOpenListIngestPayload,
 ): Promise<SeriesMagnetIngestTask> {

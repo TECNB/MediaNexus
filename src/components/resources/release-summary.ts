@@ -1,36 +1,65 @@
-import type { EpisodeMatches, ProwlarrRelease } from '@/types/resources'
+import type { EpisodeMatches, ProwlarrRelease, ReleaseFile } from '@/types/resources'
 
 export const pad = (n: number) => String(n).padStart(2, '0')
 
-export function releaseSummary(release: ProwlarrRelease, series: boolean, matches: EpisodeMatches = {}) {
+export function releaseSummary(release: ProwlarrRelease, series: boolean, matches: EpisodeMatches = {}, confirmed = false, admin = false, retryEpisodes?: string | null, omitted: number[] = []) {
   const evidence = release.evidence
   const inventory = evidence?.inventory
   const expected = inventory?.expected ?? 0
   const files = inventory?.files ?? []
   const episodes = Array.from({ length: expected }, (_, i) => i + 1)
   const used = new Set<number>()
+  const versions = new Map<number, ReleaseFile[]>()
   for (const file of files) {
+    if (file.kind === 'VIDEO' && file.episode) versions.set(file.episode, [...(versions.get(file.episode) ?? []), file])
+  }
+  const selectable = series && !!expected && files.some(file => file.key) && files.every(file => file.kind !== 'VIDEO' || !!file.key)
+  const selected: EpisodeMatches = {}
+  const duplicates = [...versions].filter(([, options]) => options.length > 1)
+  const conflict = !!inventory?.identity_conflict
+  const requiresConfirmation = !!inventory?.confirm_season || conflict
+  const authorized = !conflict || admin
+  for (const file of files) {
+    if (file.episode && (versions.get(file.episode)?.length ?? 0) > 1 && !matches[file.key ?? '']) continue
     const episode = file.kind === 'VIDEO' ? file.episode : file.key && matches[file.key]
-    if (episode && episode <= expected) used.add(episode)
+    if (episode && episode <= expected) {
+      used.add(episode)
+      if (file.key) selected[file.key] = episode
+    }
+  }
+  if (selectable && !retryEpisodes) {
+    for (const n of omitted) used.delete(n)
+    for (const [key, n] of Object.entries(selected)) if (omitted.includes(n)) delete selected[key]
   }
   const missing = episodes.filter(n => !used.has(n))
-  const unresolved = files.filter(file => file.key && !matches[file.key])
-  const editable = series && !!expected && evidence?.status === 'NEEDS_PROCESSING'
+  const unresolved = files.filter(file => file.kind === 'UNKNOWN' && file.key && !matches[file.key])
+  const editable = series && !!expected && authorized && evidence?.status === 'NEEDS_PROCESSING'
+  const scope = retryEpisodes?.split('、').map(Number)
+  if (scope) {
+    for (const [key, n] of Object.entries(selected)) if (!scope.includes(n)) delete selected[key]
+  }
   const complete = !series || (expected > 0 && !missing.length && !unresolved.length)
-  const ready = !!files.length && complete && (editable || evidence?.status === 'RECOMMENDABLE')
-  const partial = series && !!expected && !!files.length && (used.size + unresolved.length) / expected < 0.9
+  const ready = (!scope || scope.every(n => used.has(n))) && !!files.length && (editable || evidence?.status === 'RECOMMENDABLE')
+    && (selectable ? used.size > 0 && duplicates.every(([n]) => used.has(n))
+      && (!requiresConfirmation || confirmed) : complete)
+  const capacity = versions.size + files.filter(file => file.kind === 'UNKNOWN' && file.key).length
+  const partial = series && !!expected && !!files.length && capacity < expected * (selectable ? 1 : 0.9)
   const pending = new Set(missing.length === unresolved.length ? missing : [])
   const size = evidence?.total_bytes ?? release.size
   let label = evidence?.reason || '未取得文件清单'
   if (!inventory && evidence?.status !== 'UNSUITABLE') label = '未取得文件清单'
-  if (editable) label = '待核对 ' + unresolved.length + ' 个'
+  if (editable && unresolved.length) label = '待核对 ' + unresolved.length + ' 个'
+  if (ready) label = !series ? '正片已核验' : missing.length ? '缺第 ' + missing.map(pad).join('、') + ' 集' : '已齐集'
   if (partial && label.startsWith('缺') && used.size) {
     const numbers = episodes.filter(n => used.has(n))
     if (numbers[numbers.length - 1] - numbers[0] + 1 === numbers.length)
       label = '第 ' + pad(numbers[0]) + (numbers.length > 1 ? '–' + pad(numbers[numbers.length - 1]) : '') + ' 集'
   }
-  if (ready) label = series ? '已齐集' : '正片已核验'
-  return { release, expected, episodes, used, missing, pending, unresolved, files, ready, editable, partial, label, size, matches }
+  if (selectable && !used.size && omitted.length) label = '请至少选择一集'
+  if (editable && requiresConfirmation && !confirmed) label = evidence!.reason
+  if (scope && !ready && !editable && evidence?.status === 'RECOMMENDABLE') label = '未覆盖原任务集号'
+  const selection = { files: selected, confirm_season: confirmed, override_identity: confirmed && conflict && admin }
+  return { selection, selectable, omitted, versions, duplicates, requiresConfirmation, conflict, authorized, release, expected, episodes, used, missing, pending, unresolved, files, ready, editable, partial, label, size, matches }
 }
 
 export function releaseTags(release: ProwlarrRelease) {
@@ -66,4 +95,19 @@ export function rankReleases(rows: ReturnType<typeof releaseSummary>[], sort: st
     if (a.size == null || b.size == null) return Number(a.size == null) - Number(b.size == null)
     return sort === 'asc' ? a.size - b.size : b.size - a.size
   })
+}
+
+export function combineEpisodes(rows: ReturnType<typeof releaseSummary>[], choices: Record<number, string>) {
+  const sources = (rows[0]?.episodes ?? []).map(n => ({
+    n, options: rows.filter(row => row.used.has(n)),
+  }))
+  const missing = sources.filter(source => !source.options.length).map(source => source.n)
+  const duplicates = sources.filter(source => source.options.length > 1)
+  const unresolved = duplicates.some(({ n, options }) => !options.some(row => row.release.download_ref === choices[n]))
+  const parts = rows.flatMap(({ release, selection }) => {
+    const files = Object.fromEntries(Object.entries(selection.files).filter(([, n]) =>
+      sources[n - 1]?.options.length === 1 || choices[n] === release.download_ref))
+    return Object.keys(files).length ? [{ release, selection: { ...selection, files } }] : []
+  })
+  return { sources, missing, duplicates, unresolved, parts }
 }

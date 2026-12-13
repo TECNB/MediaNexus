@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { rankReleases, releaseSummary, titleParts, releaseTags } from '../src/components/resources/release-summary.ts'
+import { combineEpisodes, rankReleases, releaseSummary, titleParts, releaseTags } from '../src/components/resources/release-summary.ts'
 import type { ProwlarrRelease } from '../src/types/resources.ts'
 
 function season(count: number, pending = false) {
@@ -47,4 +47,42 @@ test('sort by capacity in both directions or by matched episodes, unknown sizes 
   assert.deepEqual(rankReleases(rows, 'desc').map(r => r.size), [30, 20, null])
   assert.deepEqual(rankReleases(rows, 'asc').map(r => r.size), [20, 30, null])
   assert.deepEqual(rankReleases(rows, 'episodes').map(r => r.used.size), [10, 9, 8])
+})
+
+function pack(ref: string, numbers: number[]) {
+  const files = numbers.map((episode, i) => ({ kind: 'VIDEO', episode, key: ref + i }))
+  return { download_ref: ref, evidence: { status: 'NEEDS_PROCESSING', reason: '缺集', inventory: { expected: 12, files } } } as ProwlarrRelease
+}
+
+test('组合需指定重复集唯一来源，移除末包仍能提交九集', () => {
+  const rows = [pack('A', [1,2,3,4,5,6]), pack('B', [7,8,9]), pack('C', [9,10,11,12])].map(item => releaseSummary(item, true))
+  assert.ok(rows.every(row => row.ready && row.partial))
+  assert.ok(combineEpisodes(rows, {}).unresolved)
+  const full = combineEpisodes(rows, { 9: 'C' })
+  assert.deepEqual(full.missing, [])
+  assert.deepEqual(full.parts.map(part => Object.values(part.selection.files)), [[1,2,3,4,5,6], [7,8], [9,10,11,12]])
+  const partial = combineEpisodes(rows.slice(0, 2), { 9: 'C' })
+  assert.deepEqual(partial.missing, [10,11,12])
+  assert.deepEqual(partial.parts[1].selection.files, { B0: 7, B1: 8, B2: 9 })
+})
+
+test('多版本仅提交选中的文件，季度冲突须由管理员明确确认', () => {
+  const item = pack('A', [1,1,2])
+  assert.equal(releaseSummary(item, true).ready, false)
+  const row = releaseSummary(item, true, { A1: 1 })
+  assert.equal(row.ready, true)
+  assert.deepEqual(row.selection.files, { A1: 1, A2: 2 })
+  item.evidence!.inventory!.identity_conflict = true
+  assert.equal(releaseSummary(item, true, { A1: 1 }, true).ready, false)
+  assert.equal(releaseSummary(item, true, { A1: 1 }, false, true).ready, false)
+  assert.ok(releaseSummary(item, true, { A1: 1 }, true, true).selection.override_identity)
+})
+
+test('整季资源可只选前六集，重试范围保持原包集号', () => {
+  const item = pack('A', Array.from({ length: 12 }, (_, i) => i + 1))
+  const chosen = releaseSummary(item, true, {}, false, false, null, [7,8,9,10,11,12])
+  assert.equal(chosen.ready, true)
+  assert.deepEqual(Object.values(chosen.selection.files), [1,2,3,4,5,6])
+  assert.deepEqual(chosen.missing, [7,8,9,10,11,12])
+  assert.deepEqual(Object.values(releaseSummary(item, true, {}, false, false, '7、8').selection.files), [7,8])
 })

@@ -155,8 +155,11 @@ export type ReleaseFile = {
 }
 export type EpisodeMatches = Record<string, number>
 
+export type EpisodeSelection = { files: EpisodeMatches; confirm_season: boolean; override_identity: boolean }
+export type ReleasePart = { release: ProwlarrRelease; selection: EpisodeSelection }
+
 export type ReleaseEvidence = {
-  inventory?: { expected: number | null; titles: string[]; files: ReleaseFile[] } | null
+  inventory?: { confirm_season?: boolean; identity_conflict?: boolean; expected: number | null; titles: string[]; files: ReleaseFile[] } | null
   status: 'RECOMMENDABLE' | 'NEEDS_PROCESSING' | 'UNSUITABLE' | 'UNVERIFIED'
   reason: string
   total_bytes: number | null
@@ -353,6 +356,7 @@ export type CreateMovieReleaseOpenListIngestPayload =
 
 export type CreateSeriesReleaseOpenListIngestPayload =
   SelectedReleasePayload & {
+    selection?: EpisodeSelection
     episode_matches?: EpisodeMatches
     season_number: number
     task_product_type?: 'SERIES' | 'ANIME'

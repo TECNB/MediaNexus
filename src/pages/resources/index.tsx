@@ -1,5 +1,5 @@
 import { ReleasePicker } from '@/components/resources/release-picker'
-import type { EpisodeMatches } from '@/types/resources'
+import type { EpisodeMatches, ReleasePart } from '@/types/resources'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Clock3, RefreshCw } from 'lucide-react'
@@ -29,6 +29,7 @@ import {
 import {
   createMovieReleaseOpenListIngest,
   createSeriesReleaseOpenListIngest,
+  submitSeriesParts,
   checkMediaLibraryPresence,
   getSeriesSeasons,
   isRequestCanceledError,
@@ -1053,7 +1054,7 @@ export function ResourceSearchPage() {
     handleOpenListIngest(item, qualityTag, seasonNumber, true)
   }
 
-  function handleConfirmAutoRelease(release: ProwlarrRelease, matches: EpisodeMatches) {
+  function handleConfirmAutoRelease(release: ProwlarrRelease, matches: EpisodeMatches, parts?: ReleasePart[]) {
     if (!autoReleaseConfirmation || autoReleaseConfirmation.isSubmitting) return
     const selection = autoReleaseConfirmation
     if (selection.checkingPresence || selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled)) return
@@ -1076,6 +1077,10 @@ export function ResourceSearchPage() {
             ...commonPayload,
             year: selection.item.year as number,
           })
+        : parts ? submitSeriesParts({
+            title: selection.item.title, original_title: selection.item.original_title, tmdb_id: selection.item.tmdb_id,
+            season_number: selection.seasonNumber!, task_product_type: selection.taskProductType ?? 'SERIES',
+          }, parts)
         : createSeriesReleaseOpenListIngest({
             ...commonPayload,
             season_number: selection.seasonNumber ?? 1,
@@ -1109,7 +1114,7 @@ export function ResourceSearchPage() {
         setAutoReleaseConfirmation(null)
         setToastMessage(message)
         loadRecentIngestSummary()
-        navigate(getTaskRoute(selection.mediaType, task.id))
+        navigate(parts && parts.length > 1 ? '/tasks' : getTaskRoute(selection.mediaType, task.id))
       })
       .catch((error) => {
         if (owner?.signal.aborted) return

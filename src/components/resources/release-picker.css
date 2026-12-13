@@ -182,3 +182,11 @@
 @media (prefers-reduced-motion: reduce) {
   .release-picker .best, .release-progress.running .track div:after { animation: none }
 }
+.release-picker .bundle { margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: hsl(var(--secondary)); font-size: 13px }
+.release-picker .bundle span, .release-picker .file span { min-width: 0; overflow-wrap: anywhere }
+.release-picker .filesBox .file small { white-space: normal; max-width: 45%; overflow-wrap: anywhere }
+.release-picker fieldset { min-width: 0 }
+.release-picker fieldset legend { font-weight: 600; font-size: 13px }
+.release-picker .filesBox .end { justify-content: flex-end; margin-top: 12px }
+.release-picker .foot { flex-wrap: wrap }
+.release-picker .foot .status { white-space: normal; overflow-wrap: anywhere; max-width: 100% }
