@@ -6,7 +6,7 @@ export const FOLLOW_TASKS_PATH = '/tasks?product_type=ANIME&source_type=AUTOBANG
 export const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
 
 export const followStatusCopy: Record<string, string> = {
-  PAUSED: '已暂停 / 归档', COMPLETE: '已完结', WAITING_FIRST: '等待首次收种', TRACKING: '追踪中', STALE: '疑似停更',
+  NEEDS_FILL: '待补齐', UNVERIFIED: '完结待核实', PAUSED: '已暂停 / 归档', COMPLETE: '已完结', WAITING_FIRST: '等待首次收种', TRACKING: '追踪中', STALE: '疑似停更',
 }
 export const taskStatusCopy: Record<string, string> = {
   PENDING: '等待中', SUBMITTED: '已提交', DOWNLOADING: '下载中', ORGANIZING: '整理中',
@@ -23,15 +23,17 @@ export function needsAttention(status: string) {
   return ['FAILED', 'INTERRUPTED', 'PARTIAL_SUCCESS', 'UNKNOWN'].includes(status)
 }
 export function isTracking(item: AnimeFollowSubscription) {
+  if (item.category) return item.current_enabled && item.category === 'TRACKING'
   return item.current_enabled && item.status !== 'PAUSED' && item.status !== 'COMPLETE'
 }
 export function isSuspectedStale(item: AnimeFollowSubscription, generatedAt: string) {
   if (!isTracking(item) || item.status === 'WAITING_FIRST' || !item.last_received_at) return false
-  const elapsed = Date.parse(generatedAt) - Date.parse(item.last_received_at)
+  const elapsed = Date.parse(generatedAt) - Date.parse(item.last_progress_at ?? item.last_received_at)
   return item.suspected_stale && Number.isFinite(elapsed) && elapsed >= STALE_AFTER_MS
 }
 export function hasMissingData(item: AnimeFollowSubscription) {
-  return item.last_aired_at === null || item.delay_minutes === null || item.delivered_count === null || item.binding_status === 'UNBOUND'
+  if (item.missing_reasons) return item.missing_reasons.length > 0
+  return item.inventory?.status !== 'VERIFIED' || item.air_weekday === null || item.total_episodes === null || item.binding_status === 'UNBOUND'
 }
 export function matchesFollowFilter(item: AnimeFollowSubscription, filter: FollowFilter, generatedAt: string) {
   if (filter === 'ALL') return true
@@ -39,7 +41,7 @@ export function matchesFollowFilter(item: AnimeFollowSubscription, filter: Follo
   if (filter === 'ACTIVE') return item.history.some(event => isInProgress(event.status) || needsAttention(event.status))
   if (filter === 'STALE') return isSuspectedStale(item, generatedAt)
   if (filter === 'MISSING') return hasMissingData(item)
-  return item.status === filter
+  return filter === 'COMPLETE' && item.category ? item.category === 'COMPLETE' : item.status === filter
 }
 export function matchesWeekday(item: AnimeFollowSubscription, day: WeekdayFilter) {
   if (day === 'ALL') return true
@@ -67,4 +69,13 @@ export function followEvents(subscriptions: AnimeFollowSubscription[]) {
   return subscriptions.flatMap(subscription => subscription.history.map((event, index) => ({
     subscription, event, key: `${subscription.rule_id}:${event.task_id ?? event.episode}:${index}`,
   }))).sort((a, b) => (Date.parse(b.event.first_received_at ?? '') || 0) - (Date.parse(a.event.first_received_at ?? '') || 0))
+}
+
+export function inventoryLabel(item: AnimeFollowSubscription) {
+  const episodes = item.inventory?.status === 'VERIFIED' ? item.inventory.episodes : null
+  if (!episodes) return '库存待核实'
+  const showTotal = item.total_episodes && (item.total_basis === 'CONFIRMED' || item.total_basis === 'CATALOG')
+  const count = showTotal ? `${episodes.length} / ${item.total_episodes}` : String(episodes.length)
+  const basis = showTotal && item.total_basis === 'CATALOG' ? '（目录暂列）' : ''
+  return `已收录 ${count} 集${basis}${episodes.length ? ' · 最高 ' + episodeLabel(episodes[episodes.length - 1]) : ''}`
 }

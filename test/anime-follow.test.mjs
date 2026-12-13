@@ -70,3 +70,13 @@ test('current task status drives activity, distinct from successful episode coun
   assert.equal(item.delivered_count, 2)
   assert.equal(item.delivered_episode, 4)
 })
+
+test('card counts only verified library episodes and keeps migration and catalog separate', () => {
+  const legacy = subscription({ delivered_count: 1, delivered_episode: 10, total_episodes: 24 })
+  assert.equal(state.inventoryLabel(legacy), '库存待核实')
+  assert.equal(state.inventoryLabel({ ...legacy, inventory: { status: 'UNAVAILABLE', episodes: [10] } }), '库存待核实')
+  assert.equal(state.inventoryLabel({ ...legacy, inventory: { status: 'VERIFIED', episodes: [] } }), '已收录 0 集')
+  assert.equal(state.inventoryLabel({ ...legacy, total_basis: 'CATALOG', inventory: { status: 'VERIFIED', episodes: [1,2,3,4,5,6,7,8,9,11] } }), '已收录 10 / 24 集（目录暂列） · 最高 E11')
+  assert.equal(state.inventoryLabel({ ...legacy, total_basis: 'MIGRATION', inventory: { status: 'VERIFIED', episodes: [10] } }), '已收录 1 集 · 最高 E10')
+  assert.equal(state.isSuspectedStale(subscription({ last_received_at: generatedAt, last_progress_at: '2026-11-29T15:20:00+08:00' }), generatedAt), true)
+})

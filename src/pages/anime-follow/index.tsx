@@ -7,10 +7,10 @@ import { getAnimeFollowOverview } from '@/lib/api/anime-follow'
 import { getJavaErrorMessage, isJavaRequestCanceledError } from '@/lib/java-api'
 import { cn } from '@/lib/utils'
 import type { AnimeFollowOverview, AnimeFollowSubscription } from '@/types/anime-follow'
-import { FollowHistory, FollowPoster, FollowTaskLink, FollowTimes } from './follow-components'
+import { FollowHistory, FollowPoster, FollowTaskLink } from './follow-components'
 import {
   FOLLOW_TASKS_PATH, episodeLabel, followEvents, followStatusCopy, formatDelay, formatFollowTime,
-  isInProgress, isSuspectedStale, isTracking, matchesFollowFilter, matchesWeekday, needsAttention,
+  inventoryLabel, isInProgress, isSuspectedStale, isTracking, matchesFollowFilter, matchesWeekday, needsAttention,
   stageCopy, taskStatusCopy, type FollowFilter, type WeekdayFilter,
 } from './follow-state'
 import { RssSelectionModal } from './rss-selection-modal'
@@ -36,22 +36,28 @@ function tabKeys(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 function SubscriptionCard({ item, stale, onHistory, onRss }: { item: AnimeFollowSubscription; stale: boolean; onHistory: () => void; onRss: () => void }) {
-  const received = item.history.find(event => event.episode === item.received_episode)
-  const receivedPending = item.received_episode !== null && received?.status !== 'SUCCEEDED'
-  const progressKnown = item.delivered_count !== null && item.total_episodes !== null && item.total_episodes > 0
-  const progressLabel = item.delivered_count === null ? '入库待核实' : `${item.delivered_count} / ${item.total_episodes ?? '总集数未公布'} 集`
-  const progress = progressKnown ? Math.min(100, (item.delivered_count! / item.total_episodes!) * 100) : 0
-  const sourceLabel = item.source_episode !== null ? `源站已处理至 ${episodeLabel(item.source_episode)}`
-    : item.source_collected_count !== null ? `迁移前已收集 ${item.source_collected_count} 集（非本站入库记录）`
-      : item.catalog_aired_episode !== null ? `目录已播至 ${episodeLabel(item.catalog_aired_episode)}`
-        : item.delivered_count === null ? '历史入库待核实' : item.delivered_count > 0 ? `最高成功集号 ${episodeLabel(item.delivered_episode)}` : '尚无成功入库'
+  const badge = item.category && item.category !== 'TRACKING' ? item.category : item.status
+  const facts = [
+    item.catalog_aired_episode != null && `目录已播至 ${episodeLabel(item.catalog_aired_episode)}`,
+    item.next_air_date && `下集排期 ${item.next_air_date}`,
+    item.source_episode != null && `迁移前处理至 ${episodeLabel(item.source_episode)}`,
+    item.source_collected_count != null && `迁移前已收集 ${item.source_collected_count} 集`,
+    item.total_basis === 'MIGRATION' && `迁移记录共 ${item.total_episodes} 集`,
+    item.delivered_count != null && `本站任务成功 ${item.delivered_count} 集`,
+  ].filter(Boolean)
   return <article className={cn('flex min-w-0 items-center gap-4 rounded-xl border bg-white p-3.5 shadow-sm transition-colors hover:border-slate-400', stale ? 'border-l-[3px] border-l-rose-600 border-y-slate-200 border-r-slate-200' : 'border-slate-200')}>
     <FollowPoster cover={item.cover} fallbacks={[item.migration_cover, item.cover_fallback]} title={item.title} />
     <div className="min-w-0 flex-1 space-y-2">
-      <div className="flex min-w-0 items-start justify-between gap-2"><div className="min-w-0"><h3 className="break-words text-base font-bold leading-5 text-slate-950">{item.title}</h3><p className="mt-1 break-words text-xs leading-5 text-slate-500">第 {item.season} 季 · {[item.group || '字幕组未知', item.resolution, item.subtitle].filter(Boolean).join(' · ')}</p></div><span className={cn('shrink-0 rounded-md px-2 py-1 text-xs font-semibold', stale ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-600')}>{followStatusCopy[item.status] ?? item.status}</span></div>
-      <div className="flex flex-wrap items-center gap-2 text-xs"><span className="inline-flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">{item.delivered_count === null ? progressLabel : `已入库 ${progressLabel}`}{progressKnown && <span className="h-1 w-11 overflow-hidden rounded-full bg-emerald-800/15"><span className="block h-full rounded-full bg-emerald-700" style={{ width: `${progress}%` }} /></span>}</span>{receivedPending && <span className="rounded-md bg-sky-50 px-2 py-1 font-medium text-sky-800">已收种 {episodeLabel(item.received_episode)}{received && ` · ${taskStatusCopy[received.status] ?? received.status}`}</span>}</div>
-      <p className="text-xs text-slate-500">{sourceLabel}</p>
-      <FollowTimes airedAt={item.last_aired_at} airDate={item.last_air_date} receivedAt={item.last_received_at} delay={item.delay_minutes} />
+      <div className="flex min-w-0 items-start justify-between gap-2"><div className="min-w-0"><h3 className="break-words text-base font-bold leading-5 text-slate-950">{item.title}</h3><p className="mt-1 break-words text-xs leading-5 text-slate-500">第 {item.season} 季 · {[item.group || '字幕组未知', item.resolution, item.subtitle].filter(Boolean).join(' · ')}</p></div><span className={cn('shrink-0 rounded-md px-2 py-1 text-xs font-semibold', stale ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-600')}>{followStatusCopy[badge] ?? badge}</span></div>
+      <div className="space-y-1 break-words text-xs leading-5 text-slate-500">
+        <p className={cn('font-semibold', item.inventory?.status === 'VERIFIED' ? 'text-emerald-800' : 'text-amber-800')}>{inventoryLabel(item)}</p>
+        {item.inventory?.checked_at && <p>库存核查 {formatFollowTime(item.inventory.checked_at)}</p>}
+        {!!item.missing_episodes?.length && <p className="text-rose-700">缺集 {item.missing_episodes.map(episodeLabel).join('、')}</p>}
+        {!!item.possible_missing_episodes?.length && <p className="text-amber-700">目录已播待核对 {item.possible_missing_episodes.map(episodeLabel).join('、')}</p>}
+        {facts.length > 0 && <p>{facts.join(' · ')}</p>}
+        {item.received_episode != null && <p>最近收种 {episodeLabel(item.received_episode)} · {formatFollowTime(item.last_received_at)}</p>}
+        {item.status === 'WAITING_FIRST' && <p>{item.waiting_since ? `自本站绑定 ${formatFollowTime(item.waiting_since)} 起等待首次收种` : '等待首次收种 · 起始时间未知'}</p>}
+      </div>
       <div className="flex flex-wrap gap-1"><Button type="button" variant="outline" onClick={onHistory} className="h-9 rounded-lg">更新记录</Button><Button type="button" variant="ghost" onClick={onRss} className="h-9 rounded-lg">替换 RSS</Button></div>
     </div>
   </article>
@@ -130,7 +136,7 @@ export function AnimeFollowPage() {
           <div id="follow-activity-panel" role="tabpanel" aria-labelledby={`follow-activity-${activityTab}`} tabIndex={0} className="max-h-[560px] space-y-3 overflow-y-auto">{(activityTab === 'active' ? activeEvents : historyEvents).length === 0 ? <p className="py-10 text-center text-sm text-slate-500">{activityTab === 'active' ? '暂无下载中或异常任务。' : '暂无历史追更记录。'}</p> : (activityTab === 'active' ? activeEvents : historyEvents).map(({ subscription, event, key }) => <article key={key} className="flex items-start gap-3 rounded-lg border border-slate-100 p-3"><FollowPoster small cover={subscription.cover ?? subscription.migration_cover} fallbacks={[subscription.cover_fallback]} title={subscription.title} /><div className="min-w-0 flex-1"><h3 className="break-words text-sm font-semibold">{subscription.title} · {episodeLabel(event.episode)}</h3><p className={cn('mt-1 text-xs font-medium', needsAttention(event.status) ? 'text-rose-700' : 'text-sky-700')}>{taskStatusCopy[event.status] ?? event.status} · {stageCopy[event.stage ?? ''] ?? event.stage ?? '阶段未知'}</p><p className="mt-2 text-xs leading-5 text-slate-500">首次收种 {formatFollowTime(event.first_received_at)}</p>{event.error_message && <p className="mt-2 break-words text-xs text-rose-700">{event.error_message}</p>}<div className="mt-3 flex flex-wrap gap-2"><FollowTaskLink event={event} /><Button type="button" variant="ghost" className="h-11" onClick={() => setModal({ kind: 'history', subscription })}>更新记录</Button></div></div></article>)}</div>
         </section>
         <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" aria-labelledby="follow-stale-title"><div className="flex flex-wrap items-center gap-2"><h2 id="follow-stale-title" className="text-lg font-semibold text-slate-950">疑似停更列表</h2><span className="rounded-md bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700">≥ 7 天无新种</span></div><p className="mb-4 mt-2 text-xs leading-5 text-slate-500">仅提醒换源，不自动停用；排除首次无收种、暂停、归档及已完结订阅。</p>
-          <div className="max-h-[560px] space-y-3 overflow-y-auto">{!stale.length ? <p className="py-10 text-center text-sm text-slate-500">暂无疑似停更订阅。</p> : stale.map(item => <article key={item.rule_id} className="flex items-start gap-3 rounded-lg border border-rose-100 p-3"><FollowPoster small cover={item.cover ?? item.migration_cover} fallbacks={[item.cover_fallback]} title={item.title} /><div className="min-w-0 flex-1"><h3 className="break-words text-sm font-semibold">{item.title}</h3><p className="mt-1 text-xs text-slate-500">{item.group || '字幕组未知'} · 第 {item.season} 季</p><p className="mt-2 text-xs leading-5 text-rose-700">已 {Math.floor((Date.parse(generatedAt) - Date.parse(item.last_received_at ?? '')) / 86400000)} 天无新种 · 上次 {formatFollowTime(item.last_received_at)}</p><div className="mt-3 flex flex-wrap gap-2"><Button type="button" variant="outline" className="h-11" onClick={() => setModal({ kind: 'rss', subscription: item })}>替换 RSS</Button><Button type="button" variant="ghost" className="h-11" onClick={() => setModal({ kind: 'history', subscription: item })}>更新记录</Button></div></div></article>)}</div>
+          <div className="max-h-[560px] space-y-3 overflow-y-auto">{!stale.length ? <p className="py-10 text-center text-sm text-slate-500">暂无疑似停更订阅。</p> : stale.map(item => <article key={item.rule_id} className="flex items-start gap-3 rounded-lg border border-rose-100 p-3"><FollowPoster small cover={item.cover ?? item.migration_cover} fallbacks={[item.cover_fallback]} title={item.title} /><div className="min-w-0 flex-1"><h3 className="break-words text-sm font-semibold">{item.title}</h3><p className="mt-1 text-xs text-slate-500">{item.group || '字幕组未知'} · 第 {item.season} 季</p><p className="mt-2 text-xs leading-5 text-rose-700">已 {Math.floor((Date.parse(generatedAt) - Date.parse(item.last_progress_at ?? item.last_received_at ?? '')) / 86400000)} 天无新种 · 上次推进 {formatFollowTime(item.last_progress_at ?? item.last_received_at)}</p><div className="mt-3 flex flex-wrap gap-2"><Button type="button" variant="outline" className="h-11" onClick={() => setModal({ kind: 'rss', subscription: item })}>替换 RSS</Button><Button type="button" variant="ghost" className="h-11" onClick={() => setModal({ kind: 'history', subscription: item })}>更新记录</Button></div></div></article>)}</div>
         </section>
       </div>
     </>}

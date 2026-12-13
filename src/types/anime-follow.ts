@@ -41,7 +41,34 @@ export type AnimeFollowEpisode = {
   detail_path: string | null
 }
 
+export type AnimeFollowSource = {
+  rule_id: number
+  group: string | null
+  resolution: string | null
+  subtitle: string | null
+  current_enabled: boolean
+}
+
 export type AnimeFollowSubscription = {
+  tmdb_id?: number | null
+  inventory?: {
+    status: 'VERIFIED' | 'UNBOUND' | 'UNAVAILABLE' | 'AMBIGUOUS'
+    episodes: number[] | null
+    checked_at: string | null
+  }
+  category?: 'TRACKING' | 'PAUSED' | 'NEEDS_FILL' | 'COMPLETE' | 'UNVERIFIED'
+  total_basis?: 'CONFIRMED' | 'CATALOG' | 'MIGRATION' | 'UNKNOWN'
+  weekday_basis?: 'RULE' | 'SCHEDULE' | 'UNKNOWN'
+  missing_reasons?: Array<'INVENTORY' | 'WEEKDAY' | 'TOTAL' | 'BINDING'>
+  expected_episodes?: number[]
+  aired_episodes?: number[]
+  missing_episodes?: number[]
+  possible_missing_episodes?: number[]
+  upcoming_episodes?: number[]
+  next_air_date?: string | null
+  last_progress_at?: string | null
+  waiting_since?: string | null
+  sources?: AnimeFollowSource[]
   rule_id: number
   title: string
   season: number
