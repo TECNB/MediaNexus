@@ -29,11 +29,12 @@ export function isWarningLog(log: OpenListTaskCenterLog) {
 
 export function taskStage(stage: string): TaskStage | null {
   const ltxStage = stage.toLowerCase()
-  if (ltxStage === 'ltx_ready') return 'created'
-  if (/^ltx_(submit_intent|downloading)$/.test(ltxStage)) return 'downloading'
+  if (ltxStage === 'ltx_ready' || ltxStage === 'ltx_submit_intent') return 'created'
+  if (ltxStage === 'ltx_downloading') return 'downloading'
   if (/^ltx_(downloaded|verified|backup_intent|backed_up|move_intent|moved|rename_intent|published|restore_original_intent)$/.test(ltxStage)) return 'organizing'
   if (/^ltx_(delivery_intent|delivering|delivered|delete_backup_intent|backup_deleted|delete_temp_intent|temp_deleted)$/.test(ltxStage)) return 'delivery'
   if (ltxStage === 'ltx_done') return 'succeeded'
+  if (ltxStage === 'organization_recovery') return 'organizing'
   if (ltxStage === 'strm_delivery') return 'delivery'
   if (/^(identity_confirm|replace_confirm|missing_confirm|review|stopped|rejected)$/.test(ltxStage)) return 'organizing'
   const prefix = stage.toLowerCase().split(/[._:/-]/)[0]
@@ -58,7 +59,7 @@ export function logStageLabel(stage: string) {
 
 export function isTaskDelivering(task: Pick<TaskLogSnapshot, 'id' | 'status' | 'stage'>, logs: OpenListTaskCenterLog[] = []) {
   return task.status === 'ORGANIZING' && (
-    taskStage(task.stage) === 'delivery' || logs.some(log => log.task_id === task.id && !isTechnicalLog(log) && taskStage(log.stage) === 'delivery')
+    taskStage(task.stage) === 'delivery' || (task.stage !== 'organization_recovery' && logs.some(log => log.task_id === task.id && !isTechnicalLog(log) && taskStage(log.stage) === 'delivery'))
   )
 }
 
@@ -82,7 +83,7 @@ export function aggregateTaskLogs(task: TaskLogSnapshot, logs: OpenListTaskCente
     if (isTaskDelivering(task, ordered)) currentStage = 'delivery'
   }
   const observedOrder = normal.map(log => taskStages.findIndex(stage => stage.key === taskStage(log.stage))).filter(index => index >= 0)
-  const monotonic = observedOrder.every((value, index) => index === 0 || value >= observedOrder[index - 1])
+  const resumed = new Set(observedOrder.filter((value, index) => index > 0 && value < observedOrder[index - 1]))
   const currentIndex = taskStages.findIndex(stage => stage.key === currentStage)
   const starts = stageLogs.map((entries, index) => timestamp(index === 0 ? task.created_at ?? entries[0]?.created_at : entries[0]?.created_at))
   return {
@@ -90,7 +91,8 @@ export function aggregateTaskLogs(task: TaskLogSnapshot, logs: OpenListTaskCente
     issues,
     stages: taskStages.map((stage, index) => {
       const entries = stageLogs[index]
-      const latest = entries[entries.length - 1]
+      const latest = stage.key === 'created' && entries.length > 1 && entries[entries.length - 1].stage.toLowerCase() === 'ltx_submit_intent'
+        ? entries[0] : entries[entries.length - 1]
       const hasEvidence = ordered.some(log => !isTechnicalLog(log) && taskStage(log.stage) === stage.key)
       const emptyMessage = task.status === 'SUCCEEDED' && stage.key === 'succeeded' ? '任务已完成。'
         : task.status === 'SUCCEEDED' && complete && !hasEvidence ? '旧任务未记录此阶段'
@@ -100,9 +102,9 @@ export function aggregateTaskLogs(task: TaskLogSnapshot, logs: OpenListTaskCente
       else if (stage.key === currentStage && !latest && task.progress_summary?.trim()) message = task.progress_summary
       const start = starts[index]
       const end = starts[index + 1]
-      const durationMs = complete && monotonic && entries.length > 0 && start !== null && end != null && end >= start ? end - start : null
+      const durationMs = complete && !resumed.has(index) && !resumed.has(index + 1) && entries.length > 0 && start !== null && end != null && end >= start ? end - start : null
       return {
-        ...stage, message: sanitizeLogText(message),
+        ...stage, message: sanitizeLogText((resumed.has(index) ? '阶段重新进入，详见原任务日志 · ' : '') + message),
         detail: latest?.detail ? structuredLogDetail(latest.detail) : '',
         observed: (stage.key !== 'succeeded' && entries.length > 0) || (stage.key === 'created' && !!task.created_at) || (stage.key === 'succeeded' && task.status === 'SUCCEEDED'),
         completed: stage.key === 'succeeded' ? task.status === 'SUCCEEDED' : entries.length > 0 && (task.status === 'SUCCEEDED' || currentIndex > index),

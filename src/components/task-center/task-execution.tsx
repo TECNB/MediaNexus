@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronLeft, ChevronDown, ChevronRight, Clock3, Film, History, Link2, ListChecks } from 'lucide-react'
 
+import { TaskStock } from '@/components/resources/season-stock'
 import { TaskProgress } from './task-progress'
 import { TaskLogPanel, type TaskLogPanelProps } from '@/components/operation-log/task-log-panel'
 import { aggregateTaskLogs, sanitizeLogText } from '@/lib/task-log'
@@ -74,9 +75,9 @@ function Decisions({ detail, busy, decide }: DecisionProps) {
   const needsAck = phase === 'MISSING_CONFIRM'
   const confirm = needsAck ? 'CONFIRM_MISSING' : replacement ? 'CONFIRM_REPLACE' : 'CONFIRM_IDENTITY'
   const canChoose = actions.includes(confirm) || actions.includes('REJECT')
-  const recovery = actions.filter(action => action === 'RECHECK' || action === 'RESUME')
+  const recovery = actions.filter(action => action === 'RECHECK' || action === 'RESUME' || action === 'REQUEUE')
   if (recovery.length) return <div className="mt-2 flex flex-wrap gap-2">
-    {recovery.map(action => <button key={action} className={primary} type="button" disabled={!!busy} onClick={() => decide(action, revision)}>{action === 'RECHECK' ? '核查并继续' : '续接原任务'}</button>)}
+    {recovery.map(action => <button key={action} className={primary} type="button" disabled={!!busy} onClick={() => decide(action, revision)}>{action === 'RECHECK' ? '核查并继续' : action === 'REQUEUE' ? '原任务重新排队 · 将首次提交下载' : '续接原任务'}</button>)}
   </div>
   if (!canChoose && !replacement) return null
   const videos = execution.files.filter(file => file.kind === 'VIDEO')
@@ -112,7 +113,7 @@ function Progress({ detail, tone }: { detail: Detail; tone: Tone }) {
   const captions = summary.stages.map((entry, index) => {
     const measured = times[index] && elapsed(m, times[index][0], times[index][1])
     const passed = index < step || tone === 'ok'
-    return index === step && !passed ? label : entry.key === 'succeeded' && passed ? '已完成' : measured != null || entry.durationMs != null ? duration(measured ?? entry.durationMs) : index > step && step >= 0 ? '未开始' : '未知'
+    return index === step && !passed ? label : entry.key === 'succeeded' && passed ? '已完成' : measured != null || (detail.source_type !== 'LTX' && entry.durationMs != null) ? duration(measured ?? entry.durationMs) : index > step && step >= 0 ? '未开始' : '未知'
   })
   return <TaskProgress step={step} tone={tone} captions={captions} />
 }
@@ -236,6 +237,12 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
         <div className="hidden border-l border-slate-200 pl-4 sm:block"><span className="flex items-center gap-1 text-xs text-slate-600"><Clock3 className="h-4 w-4" />{detail.is_active ? '已用时' : '总用时'}</span><b className="text-lg">{duration(runtime)}</b></div>
       </div>
       <Progress detail={detail} tone={tone} />
+      {detail.source_type === 'LTX' && <small>阶段耗时来自轮次日志，旧记录缺失的阶段标为未知。</small>}
+      {['ANIME', 'SERIES'].includes(detail.task_type) && <TaskStock key={detail.id} type={detail.task_type} id={detail.id} />}
+      {!!execution?.milestones.CHECK_ACCEPTED && <p role="status" className="text-xs">
+        核查受理 {date(new Date(execution.milestones.CHECK_ACCEPTED).toISOString())}
+        {execution.milestones.CHECKED >= execution.milestones.CHECK_ACCEPTED ? ' · 最近核查 ' + date(new Date(execution.milestones.CHECKED).toISOString()) + ' · 等待手动续接' : detail.is_active ? ' · 原任务处理中' : ' · 已处理'}
+      </p>}
       {showMessage && (message || failed || waiting || phase === 'REVIEW') && <div className={cn('mt-3 flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs leading-5 sm:text-sm', waiting ? 'border-slate-200 text-slate-700' : tones[tone])}>
         <span className="min-w-[50%] flex-1 font-medium">{sanitizeLogText(message || detail.progress_summary || '未记录原因')}</span>
         {execution && (execution.files.length || execution.checks.length) ? <button type="button" className={outline} onClick={() => view(focusTarget(execution))}>{failed || phase === 'REVIEW' ? '定位问题' : isCheck(focusTarget(execution)) ? '查看依据' : '查看文件'}<ChevronRight className="h-4 w-4" /></button> : null}

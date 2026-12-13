@@ -855,7 +855,7 @@ export function ResourcePublishPage() {
           <p className="mt-2 text-sm text-slate-500">{loadState.message}</p>
         </div>
       ) : retryContextState.context?.task_type !== 'ANIME' && !pageState.bgmOperation ? (
-        <ReleasePicker key={loadState.comparison?.id ?? seasonNumber} items={filteredItems} aliases={loadState.query.split(' / ')}
+        <ReleasePicker tmdb={item.tmdb_id} anime={isAnimeSeason} key={loadState.comparison?.id ?? seasonNumber} items={filteredItems} aliases={loadState.query.split(' / ')}
           comparison={loadState.comparison}
           onUpdate={data => setLoadState(current => current.comparison?.id === data.comparison?.id ? { ...current, ...data } : current)}
           title={item.title} original={item.original_title} season={mediaType === 'series' ? seasonNumber : null}

@@ -1383,7 +1383,7 @@ export function ResourceSearchPage() {
             </div>
           ) : null}
 
-          <ReleasePicker key={selection.comparison?.id ?? selection.itemKey} items={selection.releases} aliases={selection.aliases}
+          <ReleasePicker tmdb={selection.item.tmdb_id} anime={selection.taskProductType === 'ANIME'} key={selection.comparison?.id ?? selection.itemKey} items={selection.releases} aliases={selection.aliases}
             title={selection.item.title} original={selection.item.original_title} season={selection.seasonNumber}
             comparison={selection.comparison} onUpdate={data => setAutoReleaseConfirmation(current => {
               if (!current || current.comparison?.id !== data.comparison?.id) return current

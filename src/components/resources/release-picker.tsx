@@ -1,3 +1,4 @@
+import { StockPanel, useSeasonStock } from './season-stock'
 import { useAuth } from '@/lib/use-auth'
 import { Combination, Versions } from './episode-selection'
 import { Fragment, useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -9,6 +10,8 @@ import { ReleaseComparisonProgress } from './release-comparison-progress'
 import './release-picker.css'
 
 type Props = {
+  tmdb?: number | null
+  anime?: boolean
   items: ProwlarrRelease[]
   comparison?: ReleaseComparison | null
   onUpdate?: (data: ProwlarrReleaseSearchData) => void
@@ -102,8 +105,11 @@ function price(row: Summary) {
   return row.release.evidence?.total_bytes != null ? formatSizeBytes(row.size) : formatReleaseSize(row.release)
 }
 
-export function ReleasePicker({ items, comparison, onUpdate, title, original, aliases, season, busy, disabled, replacement, onSubmit, error, retry, retryEpisodes }: Props) {
+export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, title, original, aliases, season, busy, disabled, replacement, onSubmit, error, retry, retryEpisodes }: Props) {
   const { user } = useAuth()
+  const target = tmdb && season && !retry ? { tmdb, season, title, original, category: anime ? 'ANIME' as const : 'TV' as const } : undefined
+  const query = useSeasonStock(target)
+  const blocked = !!target && (!query.stock || !!query.stock.blocked || query.busy)
   const [omitted, setOmitted] = useState<Record<string, number[]>>({})
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({})
   const [combining, setCombining] = useState(false)
@@ -117,7 +123,7 @@ export function ReleasePicker({ items, comparison, onUpdate, title, original, al
     confirmed[item.download_ref], user?.role === 'ADMIN', retryEpisodes, omitted[item.download_ref]))
   const packs = rows.filter(row => row.partial && row.ready && row.selectable)
   function submit(row: Summary, parts?: ReleasePart[]) {
-    if (busy || disabled || !row.ready) return
+    if (busy || disabled || blocked || !row.ready) return
     setSubmitting(row.release.download_ref)
     onSubmit(row.release, row.matches, parts ?? (row.selectable ? [{ release: row.release, selection: row.selection }] : undefined))
   }
@@ -174,6 +180,7 @@ export function ReleasePicker({ items, comparison, onUpdate, title, original, al
   }
 
   return <div className="release-picker">
+    {target && <StockPanel query={query} />}
     {onUpdate && <ReleaseComparisonProgress comparison={comparison} items={items} ready={groups[1].length}
       locate={rows.some(row => row.release.download_ref === best) ? locate : undefined} disabled={busy} onUpdate={onUpdate} />}
     {retryEpisodes && <p className="sub">重新选择覆盖第 {retryEpisodes} 集的资源，仅重试这些集号。</p>}
@@ -189,10 +196,10 @@ export function ReleasePicker({ items, comparison, onUpdate, title, original, al
     </div>
     {!retry && filter === 2 && packs.length > 1 && <div className="line bundle">
       <span className="sub">{packs.length} 个资源 · 覆盖 {new Set(packs.flatMap(row => [...row.used])).size} / {seasonSize} 集</span>
-      <button className="btn" disabled={busy} onClick={() => setCombining(true)}>组合入库</button>
+      <button className="btn" disabled={busy || blocked} onClick={() => setCombining(true)}>组合入库</button>
     </div>}
     {combining && <Modal files label="组合入库" close={() => setCombining(false)} locked={busy}>
-      <Combination packs={packs} context={context} busy={busy} disabled={disabled} error={error?.message}
+      <Combination packs={packs} stock={query.stock} context={context} busy={busy} disabled={disabled || blocked} error={error?.message}
         close={() => setCombining(false)} submit={parts => submit(packs.find(row => row.release === parts[0].release)!, parts)} />
     </Modal>}
     <div ref={list} onScroll={savePosition} className={onUpdate ? "candidate-list" : undefined}>
@@ -228,7 +235,7 @@ export function ReleasePicker({ items, comparison, onUpdate, title, original, al
           {!loading && !ready && !row.editable && !row.files.length &&
             <button className="link" onClick={() => setDialog({ ref, mode: 'reason' })}>查看原因</button>}
           {!!row.files.length && <button className="link" onClick={openFiles}><Folder /> {row.files.length} 个文件</button>}
-          {ready ? <button className="btn" disabled={busy || disabled || loading} onClick={() => series ? submit(row) : setDialog({ ref, mode: 'confirm' })}>
+          {ready ? <button className="btn" disabled={busy || disabled || blocked || loading} onClick={() => series ? submit(row) : setDialog({ ref, mode: 'confirm' })}>
             {busy && submitting === ref ? '正在提交…' : series && row.missing.length ? '分集入库' : replacement ? '下载新版' : series ? '整季入库' : '电影入库'}
           </button> : row.editable && <button className="btn secondary" onClick={openFiles}>
             {row.conflict ? '管理员处理' : row.requiresConfirmation && !confirmed[ref] ? '确认季度' : row.duplicates.length ? '选择版本' : '匹配集号'}
@@ -272,7 +279,7 @@ export function ReleasePicker({ items, comparison, onUpdate, title, original, al
       {!active.ready && <div role="alert">{active.label}</div>}
       {error?.ref === dialog.ref && <div className="error" role="alert">{error.message}</div>}
       <div className="line"><button disabled={busy} onClick={close}>取消</button>
-        <button className="btn" disabled={!active.ready || busy || disabled}
+        <button className="btn" disabled={!active.ready || busy || disabled || blocked}
           onClick={() => onSubmit(active.release, active.matches)}>{busy ? '正在提交…' : replacement ? '确认下载' : '确认入库'}</button></div>
     </Modal>}
   </div>
