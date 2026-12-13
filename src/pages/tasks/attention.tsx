@@ -1,8 +1,9 @@
 import { useContext, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { ReminderEmpty, ReminderRows } from '@/components/task-center/reminders'
-import { loadReminders, ReminderContext, type ReminderPage, type Source } from '@/components/task-center/use-reminders'
+import { MarkAllRead, ReminderEmpty, ReminderRows } from '@/components/task-center/reminders'
+import { loadReminders, type ReminderPage, type Source } from '@/lib/api/task-reminders'
+import { ReminderContext } from '@/components/task-center/use-reminders'
 
 const labels = { magnet: '磁力入库', quark: 'Quark 入库' }
 const sources = ['magnet', 'quark'] as const
@@ -43,14 +44,18 @@ function SourceSection({ source }: { source: Source }) {
 }
 
 export function TaskAttentionPage() {
-  const { magnet, quark, total, refresh } = useContext(ReminderContext)
+  const { magnet, quark, total, refresh, markError } = useContext(ReminderContext)
   const [filter, setFilter] = useState<Source | 'all'>('all')
   useEffect(() => { refresh() }, [refresh])
   const empty = filter === 'all' ? magnet && quark && !total : (filter === 'magnet' ? magnet : quark)?.total === 0
   return (
     <section className="mx-auto max-w-3xl">
       <Link className="text-sm text-slate-500 hover:text-slate-900" to="/tasks">任务中心</Link>
-      <h1 className="mb-4 mt-1 text-[25px] font-bold tracking-tight text-slate-900">需要处理</h1>
+      <div className="mb-4 mt-1 flex items-center justify-between">
+        <h1 className="text-[25px] font-bold tracking-tight text-slate-900">需要处理</h1>
+        {filter === 'all' && <MarkAllRead />}
+      </div>
+      {markError && <p role="alert" className="mb-2 text-sm text-rose-700">未能标记已读，请核对最新提醒后重试。</p>}
       <div className="flex gap-1">
         {(['all', ...sources] as const).map(key => (
           <Button key={key} size="sm" aria-pressed={filter === key} variant={filter === key ? 'default' : 'ghost'}
