@@ -59,7 +59,12 @@ export function releaseSummary(release: ProwlarrRelease, series: boolean, matche
   if (editable && requiresConfirmation && !confirmed) label = evidence!.reason
   if (scope && !ready && !editable && evidence?.status === 'RECOMMENDABLE') label = '未覆盖原任务集号'
   const selection = { files: selected, confirm_season: confirmed, override_identity: confirmed && conflict && admin }
-  return { selection, selectable, omitted, versions, duplicates, requiresConfirmation, conflict, authorized, release, expected, episodes, used, missing, pending, unresolved, files, ready, editable, partial, label, size, matches }
+  const selectionHint = ready ? '' : !authorized ? '作品或季度冲突，需管理员核对'
+    : !editable && evidence?.status === 'UNSUITABLE' ? '文件清单未通过核验，不能通过管理员确认跳过'
+    : requiresConfirmation && !confirmed ? '请先勾选上方的作品与季度确认框'
+    : duplicates.some(([n]) => !used.has(n)) ? '请为重复集选择版本'
+    : !used.size ? '请至少选择一集' : '请检查未匹配的文件或集号'
+  return { selectionHint, selection, selectable, omitted, versions, duplicates, requiresConfirmation, conflict, authorized, release, expected, episodes, used, missing, pending, unresolved, files, ready, editable, partial, label, size, matches }
 }
 
 export function releaseTags(release: ProwlarrRelease) {

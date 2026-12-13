@@ -261,6 +261,7 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, title,
         <input type="checkbox" checked={!!confirmed[dialog.ref]} onChange={e => setConfirmed({ ...confirmed, [dialog.ref]: e.target.checked })} />
         <span>{active.conflict ? '管理员已核对冲突，明确指定目标为' : '确认资源属于'}《{title}》第 {season} 季</span>
       </label>}
+      {series && active.selectionHint && <p className="sub" role="status">{active.selectionHint}</p>}
       {active.selectable && active.editable && !!active.duplicates.length &&
         <Versions row={active} update={next => setMatches({ ...matches, [dialog.ref]: next })} />}
       <FileList row={active} change={change} toggle={active.selectable && !retry && active.authorized &&

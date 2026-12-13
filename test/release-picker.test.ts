@@ -86,3 +86,15 @@ test('整季资源可只选前六集，重试范围保持原包集号', () => {
   assert.deepEqual(chosen.missing, [7,8,9,10,11,12])
   assert.deepEqual(Object.values(releaseSummary(item, true, {}, false, false, '7、8').selection.files), [7,8])
 })
+
+test('整季冲突显示确认前置条件，明确确认后管理员可提交', () => {
+  const item = pack('A', Array.from({ length: 12 }, (_, i) => i + 1))
+  item.evidence!.inventory!.identity_conflict = true
+  const preview = releaseSummary(item, true, {}, false, true)
+  assert.match(preview.selectionHint, /勾选/)
+  const confirmed = releaseSummary(item, true, {}, true, true)
+  assert.equal(confirmed.selectionHint, '')
+  assert.equal(confirmed.ready, true)
+  assert.equal(confirmed.selection.override_identity, true)
+  assert.equal(releaseSummary(item, true, {}, true, false).ready, false)
+})
