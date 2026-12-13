@@ -46,7 +46,7 @@ export function Checks({ checks, target, navigate }: {
   </div>
 }
 
-const kinds = { VIDEO: '正片', SUBTITLE: '字幕', RETAIN: '暂存保留', DISCARD: '拟清理', UNKNOWN: '未识别' }
+const kinds = { VIDEO: '正片', SUBTITLE: '字幕', RETAIN: '暂存保留', DISCARD: '待清理', UNKNOWN: '未识别' }
 function result(lane: typeof lanes[number], status: TaskFileStatus | null): { text: string; tone: Tone } {
   if (status === 'VERIFIED') return { text: lane.verified, tone: 'ok' }
   if (status === 'FAILED') return { text: lane.failed, tone: 'bad' }
@@ -61,15 +61,16 @@ function summary(file: TaskExecutionFile) {
   return lane ? result(lane, file[lane.key]) : result(lanes[0], null)
 }
 
-function FileDetail({ file }: { file: TaskExecutionFile }) {
+function FileDetail({ file, cleaned = false }: { file: TaskExecutionFile; cleaned?: boolean }) {
   return <div className="space-y-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <b>{file.episode != null ? `第 ${episodeLabel(file.episode)} 集` : kinds[file.kind]}{file.ordinal != null && ` · #${file.ordinal}`}</b>
+      <b>{file.episode != null ? `第 ${episodeLabel(file.episode)} 集` : cleaned ? '已清理' : kinds[file.kind]}{file.ordinal != null && ` · #${file.ordinal}`}</b>
       <span className="text-xs">{file.bytes == null ? '大小未知' : `${file.bytes.toLocaleString()} 字节`}</span>
     </div>
     <p>{sanitizeLogText(file.source_path || '原路径未知')}</p>
     {file.target_name && <p className="font-medium text-slate-950">→ {sanitizeLogText(file.target_name)}</p>}
-    {file.reason && <p className="text-xs leading-5">{sanitizeLogText(file.reason)}</p>}
+    {cleaned ? <p className="text-xs leading-5">已从暂存区清理，云端清单已确认</p>
+      : file.reason && <p className="text-xs leading-5">{sanitizeLogText(file.reason)}</p>}
     {file.kind === 'VIDEO' && lanes.map(lane => <div className="flex items-center justify-between border-t border-slate-200 pt-2" key={lane.key}>
       {lane.label}<Badge {...result(lane, file[lane.key])} />
     </div>)}
@@ -78,6 +79,20 @@ function FileDetail({ file }: { file: TaskExecutionFile }) {
 
 export function Files({ execution, target, entering }: { entering?: boolean; execution?: TaskExecution | null; target: EvidenceTarget }) {
   const files = execution?.files ?? []
+  const discarded = files.filter(file => file.kind === 'DISCARD')
+  const removed = new Set(execution?.batches?.filter(batch => batch.operation === 'discard' && batch.confirmed != null && !batch.blocked)
+    .flatMap(batch => batch.sources).filter(Boolean))
+  const cleaned = new Set(discarded.filter(file => {
+    let path = file.source_path
+    while (path) {
+      if (removed.has(path)) return true
+      const slash = path.lastIndexOf('/')
+      if (slash <= 0) break
+      path = path.slice(0, slash)
+    }
+    return false
+  }))
+  const cleanupLabel = cleaned.size === 0 ? kinds.DISCARD : cleaned.size === discarded.length ? '已清理' : '附件清理'
   const missing = execution?.missing_episodes ?? []
   const available = (Object.keys(kinds) as FileKind[]).filter(kind => files.some(file => file.kind === kind) || (kind === 'VIDEO' && missing.length))
   const [filter, setFilter] = useState<FileKind | null>(null)
@@ -100,10 +115,10 @@ export function Files({ execution, target, entering }: { entering?: boolean; exe
   return <div className="space-y-4 p-3 sm:p-4">
     <div className="flex flex-wrap gap-1">
       {available.map(item => <button type="button" key={item} aria-pressed={item === kind} onClick={() => { setFilter(item); setSelected(null) }} className="min-h-11 rounded-lg px-2 text-xs font-medium text-slate-600 aria-pressed:bg-blue-50 aria-pressed:text-blue-900 sm:text-sm">
-        {kinds[item]} {files.filter(file => file.kind === item).length}
+        {item === 'DISCARD' ? cleanupLabel : kinds[item]} {files.filter(file => file.kind === item).length}
       </button>)}
     </div>
-    {kind !== 'VIDEO' ? group.map((file, index) => <FileDetail key={index} file={file} />) : <>
+    {kind !== 'VIDEO' ? group.map((file, index) => <FileDetail key={index} file={file} cleaned={cleaned.has(file)} />) : <>
       {motion ? <OrganizationMotion entering={entering} execution={execution} target={lane?.key} detail={file => <FileDetail file={file} />} /> : <>
       <div className="flex items-center justify-between"><h2 className="font-semibold">{rows.some(item => item.episode != null) ? '逐集核对' : '逐文件核对'}</h2>{execution?.season != null && <span>第 {execution.season} 季</span>}</div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-2">

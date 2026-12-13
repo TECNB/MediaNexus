@@ -233,6 +233,7 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
       panel.current?.querySelector<HTMLButtonElement>('button[aria-pressed=true]')?.focus({ preventScroll: true })
     })
   }
+  const warning = execution?.checks.find(check => check.result === 'WARN')
   const tabs = <div className="flex gap-2 sm:gap-4">{['执行日志', '核验依据', '文件明细'].map((label, index) => <button type="button" key={label} aria-pressed={tab === index} className="min-h-12 border-b-2 border-transparent text-xs font-semibold text-slate-600 aria-pressed:border-blue-800 aria-pressed:text-slate-950 sm:text-sm" onClick={() => { entering.current = false; tabChosen.current = true; setTab(index) }}>{label}</button>)}</div>
   const side = <Side detail={detail} />
   const locate = (log: OpenListTaskCenterLog) => {
@@ -278,6 +279,10 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
         <span className="min-w-[50%] flex-1 font-medium">{sanitizeLogText(message || detail.progress_summary || '未记录原因')}</span>
         {execution && (execution.files.length || execution.checks.length) ? <button type="button" className={outline} onClick={() => view(focusTarget(execution))}>{failed || phase === 'REVIEW' ? '定位问题' : isCheck(focusTarget(execution)) ? '查看依据' : '查看文件'}<ChevronRight className="h-4 w-4" /></button> : null}
       </div>}
+      {warning && <button type="button" className="mt-2 flex min-h-11 w-full items-center gap-2 rounded-xl bg-amber-50 px-3 text-left text-sm text-amber-900" onClick={() => view(warning.key)}>
+        <span className="flex-1">{detail.status === 'SUCCEEDED' ? '已完成（有提醒）' : '核验提醒'} · {sanitizeLogText(warning.reason || warning.label)}</span>
+        <ChevronRight className="h-4 w-4 shrink-0" />
+      </button>}
       {execution && <Decisions key={`${detail.task_type}:${detail.id}:${execution.phase}:${execution.revision}`} detail={detail} busy={busy} decide={decide} />}
       {choosing && execution && <button type="button" className="mt-1 min-h-11 text-xs font-semibold text-blue-700" onClick={() => view(focusTarget(execution))}>{isCheck(focusTarget(execution)) ? '查看核验依据' : '查看文件明细'} ›</button>}
       {notice}
