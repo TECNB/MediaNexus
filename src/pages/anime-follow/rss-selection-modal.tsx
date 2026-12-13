@@ -185,6 +185,11 @@ export function RssSelectionModal({ subscription, onClose, onConfirmed }: { subs
     }
   }
 
+  let previewHost = preview?.rss_url || ''
+  if (previewHost.includes('://')) {
+    try { previewHost = new URL(previewHost).hostname } catch { previewHost = '来源待核实' }
+  }
+
   return <FollowModal title={`替换 RSS · ${subscription.title}`} description="先预览服务器解析结果，再确认保存。关闭弹窗不会撤销已发送的保存请求。" onClose={close}>
     <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-800">当前第 {subscription.season} 季 · {subscription.group || '字幕组未知'} · {subscription.current_enabled ? '启用' : '停用'}。仅替换 RSS 来源，保留规则 ID、TMDB 季绑定、集数偏移、历史记录及原启用状态。</p>
     <fieldset disabled={locked} className="min-w-0 space-y-4">
@@ -193,7 +198,7 @@ export function RssSelectionModal({ subscription, onClose, onConfirmed }: { subs
       {mode === 'manual' ? <div>
         <label htmlFor="follow-manual-rss" className="mb-2 block text-sm font-medium">RSS 链接</label><input id="follow-manual-rss" type="url" value={manualUrl} onChange={event => { if (invalidate()) setManualUrl(event.target.value) }} placeholder="https://…" className={control} />
         <label htmlFor="follow-rss-parser" className="mb-2 mt-3 block text-sm font-medium">解析方式</label><select id="follow-rss-parser" value={parser} onChange={event => { if (invalidate()) setParser(event.target.value as AnimeFollowRssParser) }} className={control}><option value="mikan">Mikan</option><option value="parser">通用</option></select>
-        <p className="mt-2 text-xs text-slate-500">仅接受 HTTP / HTTPS 地址；填写时不会自动访问链接，点击预览后由服务器处理。</p>
+        <p className="mt-2 text-xs text-slate-500">仅接受可从站点搜索结果核实作品和季度的 HTTP / HTTPS 地址。填写时不会自动访问链接。</p>
       </div> : <div className="space-y-4">
         <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={event => { event.preventDefault(); if (term.trim() && invalidate(true)) setRequest(current => ({ term: term.trim(), attempt: current.attempt + 1 })) }}>
           <div className="sm:w-32"><label htmlFor="follow-rss-site" className="mb-2 block text-xs font-medium">搜索站点</label><select id="follow-rss-site" value={site} disabled={locked || !providers.length} onChange={event => { if (invalidate(true)) setSite(event.target.value) }} className={control}>{!providers.length && <option value="mikan">加载站点…</option>}{providers.map(provider => <option key={provider}>{provider}</option>)}</select></div>
@@ -207,7 +212,7 @@ export function RssSelectionModal({ subscription, onClose, onConfirmed }: { subs
         </div>
       </div>}
     </fieldset>
-    {preview && <div role="status" className="mt-5 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><h3 className="font-semibold">服务器预览 · 确认后保存</h3><p className="break-words">字幕组：{preview.group || '未知'}</p><p className="break-all text-xs">{preview.rss_url}</p>{preview.message && <p>{preview.message}</p>}</div>}
+    {preview && <div role="status" className="mt-5 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><h3 className="font-semibold">服务器预览 · 确认后保存</h3><p className="break-words">字幕组：{preview.group || '未知'}</p><p className="break-all text-xs">{previewHost}</p>{preview.message && <p>{preview.message}</p>}</div>}
     {unresolved && <p role="status" className="mt-4 break-words text-sm text-amber-800">保存结果待确认。已保留操作 {operation?.operation_id}；可重新确认同一操作，关闭后重新打开也可继续。</p>}
     {operationError && <p role="alert" className="mt-4 text-sm text-rose-700">{operationError}</p>}
     <div className="mt-5 flex flex-wrap justify-end gap-3"><Button type="button" variant="outline" disabled={previewing || saving} onClick={close} className="h-11">关闭</Button><Button type="button" disabled={previewing || saving || (!operation && (!canPreview || loading))} onClick={() => { if (operation) void confirm(); else void createPreview() }} className="h-11">{saving ? '正在保存…' : previewing ? '正在预览…' : unresolved ? '重新确认同一操作' : operation ? '确认保存 RSS' : '预览 RSS'}</Button></div>

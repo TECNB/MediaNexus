@@ -16,7 +16,7 @@ function load(path, mocks) {
   const module = { exports: {} }
   runInNewContext(outputText, {
     module, exports: module.exports, require: name => name in mocks ? mocks[name] : require(name),
-    AbortController, URL, sessionStorage: mocks.storage,
+    AbortController, URL, sessionStorage: mocks.storage, crypto: { getRandomValues: bytes => bytes.fill(0) },
   }, { filename: filename.pathname })
   return module.exports
 }
@@ -32,7 +32,7 @@ const candidate = {
 }
 const preview = {
   operation_id: 'operation-1', rule_id: 123, status: 'PREVIEW',
-  rss_url: 'https://server.example/rss', group: '服务器组', message: '服务器预览说明',
+  rss_url: 'https://server.example/rss?token=synthetic', group: '服务器组', message: '服务器预览说明',
 }
 function storage() {
   const values = new Map()
@@ -45,7 +45,7 @@ function mount(options = {}) {
   const calls = { previews: [], confirms: [], searches: [], successes: [], closes: 0 }
   const store = options.storage ?? storage()
   let cursor = 0, dirty = false, tree
-  const { RssSelectionModal } = load('src/pages/anime-follow/rss-selection-modal.tsx', {
+  const { RssSelectionModal, SubscriptionActions } = load(options.state ? 'src/pages/anime-follow/subscription-actions.tsx' : 'src/pages/anime-follow/rss-selection-modal.tsx', {
     storage: store,
     react: {
       useState(initial) {
@@ -75,6 +75,8 @@ function mount(options = {}) {
     '@/lib/utils': { cn: (...values) => values.join(' ') },
     '@/lib/java-api': { getJavaErrorMessage: cause => cause.message, isJavaRequestCanceledError: () => false },
     '@/lib/api/anime-follow': {
+      changeFollowState: options.state,
+      inspectFollowState: options.inspect,
       getAnimeFollowProviders: () => options.providers ?? Promise.resolve(['mikan', 'other']),
       searchAnimeFollow: (...args) => {
         calls.searches.push(args)
@@ -94,7 +96,10 @@ function mount(options = {}) {
     do {
       dirty = false
       cursor = 0
-      tree = RssSelectionModal({
+      tree = options.state ? SubscriptionActions({
+        subscription: { rule_id: 123, current_enabled: !!options.enabled },
+        onLocate: options.locate, onChanged: message => calls.successes.push(message),
+      }) : RssSelectionModal({
         subscription: { rule_id: 123, title: '测试番剧', season: 1, group: '原组', current_enabled: false },
         onClose: () => { calls.closes++ }, onConfirmed: result => calls.successes.push(result),
       })
@@ -140,7 +145,8 @@ test('candidate uses only server reference; explicit preview displays server dat
   await ui.settle()
   assert.deepEqual(plain(ui.calls.previews[0].slice(0, 2)), [123, { candidate_ref: 'server-issued-ref' }])
   assert.equal(ui.calls.previews[0][2].aborted, false)
-  assert.match(ui.text(), /https:\/\/server.example\/rss/)
+  assert.match(ui.text(), /server.example/)
+  assert.doesNotMatch(ui.text(), /synthetic/)
   assert.match(ui.text(), /服务器组/)
   assert.match(ui.text(), /服务器预览说明/)
   assert.equal(ui.calls.successes.length, 0)
@@ -296,4 +302,52 @@ test('Java API uses code/data, preview signal, exact routes, and confirmation wi
     },
   })
   await assert.rejects(failed.confirmAnimeFollowRss('op'), /操作冲突/)
+})
+
+test('rule state sends one explicit operation and checks an uncertain result without a second write', async () => {
+  const calls = []
+  const invoke = async (...args) => {
+    calls.push(args)
+    return { data: { code: 200, data: { rule_id: 123, status: calls.length === 1 ? 'UNKNOWN' : 'CONFIRMED' } } }
+  }
+  const api = load('src/lib/api/anime-follow.ts', {
+    '@/lib/java-api': { javaApiClient: { post: invoke, get: invoke } },
+  })
+  assert.equal((await api.changeFollowState(123, false, 'op-1')).status, 'UNKNOWN')
+  assert.equal((await api.inspectFollowState('op-1')).status, 'CONFIRMED')
+  assert.deepEqual(plain(calls), [
+    ['/api/v1/resources/anime/follow/rules/123/state', { enabled: false, operation_id: 'op-1' }],
+    ['/api/v1/resources/anime/follow/rule-operations/op-1'],
+  ])
+})
+
+test('pause waits for confirmation and reads back the same operation without another write', async () => {
+  const requests = []
+  const response = deferred()
+  const ui = mount({
+    enabled: true,
+    state: (...args) => { requests.push(args); return response.promise },
+    inspect: async id => { requests.push([id]); return { status: 'CONFIRMED', rule_id: 123, message: '订阅已暂停' } },
+  })
+  const click = ui.button('暂停订阅').props.onClick
+  click(); click(); ui.render()
+  assert.equal(ui.button('正在核实…').props.disabled, true)
+  response.resolve({ status: 'UNKNOWN', rule_id: 123, message: '待核实' })
+  await ui.settle()
+  assert.equal(ui.calls.successes.length, 0)
+  ui.click('查询原操作'); await ui.settle()
+  assert.deepEqual(requests, [[123, false, '00000000-0000-4000-8000-000000000000'], ['00000000-0000-4000-8000-000000000000']])
+  assert.deepEqual(ui.calls.successes, ['订阅已暂停'])
+})
+
+test('resume conflict offers a direct path to the active rule', async () => {
+  let located
+  const ui = mount({
+    state: async () => ({ status: 'CONFLICT', rule_id: 321, message: '已有订阅' }),
+    locate: id => { located = id },
+  })
+  ui.click('恢复订阅'); await ui.settle()
+  ui.click('查看原订阅 #321')
+  assert.equal(located, 321)
+  assert.equal(ui.calls.successes.length, 0)
 })

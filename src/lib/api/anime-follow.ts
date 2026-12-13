@@ -65,3 +65,25 @@ export function confirmAnimeFollowRss(operationId: string): Promise<AnimeFollowR
     '保存结果暂未确认，请重新确认同一操作。',
   )
 }
+
+export type FollowStateResult = {
+  status: 'CONFIRMED' | 'CONFLICT' | 'CANCELLED' | 'UNKNOWN' | 'NOT_FOUND'
+  rule_id: number | null
+  message: string
+}
+
+export function changeFollowState(ruleId: number, enabled: boolean, operationId: string): Promise<FollowStateResult> {
+  return request(
+    () => javaApiClient.post<JavaApiResponse<FollowStateResult>>(`${base}/rules/${ruleId}/state`, {
+      enabled, operation_id: operationId,
+    }),
+    '启停结果待核实，请查询原操作。',
+  )
+}
+
+export function inspectFollowState(operationId: string): Promise<FollowStateResult> {
+  return request(
+    () => javaApiClient.get<JavaApiResponse<FollowStateResult>>(`${base}/rule-operations/${encodeURIComponent(operationId)}`),
+    '启停结果待核实，请稍后查询。',
+  )
+}

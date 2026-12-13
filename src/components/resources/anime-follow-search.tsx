@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Check, ImageOff, Loader2, Search } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { getAnimeFollowProviders, searchAnimeFollow, subscribeAnimeFollow } from '@/lib/api/anime-follow'
 import { getJavaErrorMessage, isJavaRequestCanceledError } from '@/lib/java-api'
 import { cn } from '@/lib/utils'
-import type { AnimeFollowCandidate } from '@/types/anime-follow'
+import type { AnimeFollowCandidate, AnimeFollowSubscriptionResult } from '@/types/anime-follow'
 
 type AnimeFollowSearchProps = {
   value: string
@@ -91,7 +92,7 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
   const [selection, setSelection] = useState<AnimeFollowCandidate | null>(null)
   const [pending, setPending] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<AnimeFollowSubscriptionResult | null>(null)
   const searchIdRef = useRef(0)
   const subscriptionRef = useRef<AbortController | null>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -172,8 +173,11 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
     try {
       const result = await subscribeAnimeFollow(candidate.candidate_ref, controller.signal)
       if (controller.signal.aborted || searchIdRef.current !== requestId) return
-      setItems(current => current.map(item => item.candidate_ref === candidate.candidate_ref || item.rss_url === candidate.rss_url ? { ...item, subscribed: true } : item))
-      setNotice(result.message)
+      if (result.status === 'added') {
+        setItems(current => current.map(item => item.candidate_ref === candidate.candidate_ref
+          ? { ...item, subscribed: true, rule_id: result.rule_id } : item))
+      }
+      setNotice(result)
       setSelection(null)
     } catch (error) {
       if (!controller.signal.aborted && searchIdRef.current === requestId && !isJavaRequestCanceledError(error)) {
@@ -227,7 +231,9 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
         })}
       </div>
 
-      {notice && <p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</p>}
+      {notice && <p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">{notice.message}
+        {notice.rule_id && <Link className="ml-2 underline" to={`/anime-follow?rule=${notice.rule_id}`}>查看订阅或换源</Link>}
+      </p>}
       <div aria-live="polite" aria-busy={status === 'loading'}>
         {status === 'idle' && <p className="py-12 text-center text-sm text-slate-500">输入番剧名称，选择发布版本创建追番订阅。</p>}
         {status === 'loading' && <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />正在搜索 {site}…</p>}
@@ -245,7 +251,11 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
                 <h3 className="break-words text-base font-semibold text-slate-950">{work.title}</h3>
                 <p className="mb-3 mt-1 text-xs text-slate-500">{work.season} · {work.items.length} 个版本</p>
                 <div className="flex flex-wrap gap-2">
-                  {work.items.map(item => <button key={item.candidate_ref} type="button" disabled={item.subscribed || pending || !item.candidate_ref} aria-pressed={selection?.candidate_ref === item.candidate_ref} aria-label={`${item.title} ${facetValue(item, 'season')} ${variantLabel(item)}${item.subscribed ? '，已订阅' : '，创建订阅'}`} onClick={() => { setSubmitError(null); setSelection(item) }} className={cn('inline-flex max-w-full items-center gap-1.5 rounded-lg border px-3 py-2 text-left text-xs leading-5 transition disabled:cursor-default', focusClass, item.subscribed ? 'border-emerald-100 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-400 hover:bg-slate-100 disabled:opacity-50')}>
+                  {work.items.map(item => item.subscribed && item.rule_id
+                    ? <Link key={item.candidate_ref} to={`/anime-follow?rule=${item.rule_id}`} className={cn('inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 underline', focusClass)}>
+                      <Check aria-hidden="true" className="h-3.5 w-3.5" />{variantLabel(item)} · 查看订阅
+                    </Link>
+                    : <button key={item.candidate_ref} type="button" disabled={item.subscribed || pending || !item.candidate_ref} aria-pressed={selection?.candidate_ref === item.candidate_ref} aria-label={`${item.title} ${facetValue(item, 'season')} ${variantLabel(item)}${item.subscribed ? '，已订阅' : '，创建订阅'}`} onClick={() => { setSubmitError(null); setSelection(item) }} className={cn('inline-flex max-w-full items-center gap-1.5 rounded-lg border px-3 py-2 text-left text-xs leading-5 transition disabled:cursor-default', focusClass, item.subscribed ? 'border-emerald-100 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-400 hover:bg-slate-100 disabled:opacity-50')}>
                     {item.subscribed && <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}<span className="min-w-0 break-words">{variantLabel(item)}{item.subscribed ? ' · 已订阅' : ''}</span>
                   </button>)}
                 </div>

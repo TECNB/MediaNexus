@@ -11,6 +11,7 @@ export type AnimeFollowCandidate = {
   source: string | null
   rss_url: string
   subscribed: boolean
+  rule_id?: number | null
 }
 
 export type AnimeFollowSearchResult = {
