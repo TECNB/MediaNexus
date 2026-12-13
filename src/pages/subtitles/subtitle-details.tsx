@@ -16,7 +16,7 @@ import { getJavaErrorMessage } from '@/lib/java-api'
 import { cn } from '@/lib/utils'
 import type { Video, Work } from '@/types/local-subtitles'
 import { card, categories, episodeCode, label, size } from './presentation'
-import { pollPending } from './subtitle-poll'
+import { POLL_SECONDS, pollPending } from './subtitle-poll'
 import { BatchDelete, TargetedDialog } from './batch-dialogs'
 import { SubtitleDialog, type Action } from './subtitle-dialog'
 
@@ -401,7 +401,7 @@ export function SubtitleDetails({ work, cover, canEdit }: Props) {
               </span>
               {pollId && (
                 <span role="status" className={pollError ? 'text-amber-700' : ''}>
-                  {pollError ? pollError + '，将自动重试' : '每 8 秒自动核验'}
+                  {pollError ? pollError + '，将自动重试' : `每 ${POLL_SECONDS} 秒自动核验`}
                 </span>
               )}
               <button

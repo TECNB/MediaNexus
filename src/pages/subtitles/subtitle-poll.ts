@@ -1,5 +1,7 @@
 import type { Video } from '@/types/local-subtitles'
 
+export const POLL_SECONDS = 4
+
 export function pollPending(
   check: (signal: AbortSignal) => Promise<Video[]>,
   update: (videos: Video[]) => void,
@@ -8,7 +10,7 @@ export function pollPending(
   const controller = new AbortController()
   const { signal } = controller
   let running = false
-  const timer = window.setInterval(async () => {
+  async function tick() {
     if (running || signal.aborted) return
     running = true
     try {
@@ -19,7 +21,9 @@ export function pollPending(
     } finally {
       running = false
     }
-  }, 8000)
+  }
+  void tick()
+  const timer = window.setInterval(tick, POLL_SECONDS * 1000)
   return () => {
     window.clearInterval(timer)
     controller.abort()

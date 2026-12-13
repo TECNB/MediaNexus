@@ -414,11 +414,11 @@ test('targeted preview orders episodes and separates unmatched from remaining Ch
   assert.doesNotMatch(render(false),/替换同语言/)
 })
 
-test('pending polling waits eight seconds, skips in-flight ticks, retries and drops late responses', async () => {
+test('pending polling starts immediately and repeats every four seconds, skips in-flight ticks, retries and drops late responses', async () => {
   let tick, finish, calls = 0, cleared = false, signal
   const { pollPending } = load('src/pages/subtitles/subtitle-poll.ts', {
     window: {
-      setInterval(fn, ms) { assert.equal(ms, 8000); tick = fn; return 42 },
+      setInterval(fn, ms) { assert.equal(ms, 4000); tick = fn; return 42 },
       clearInterval(timer) { assert.equal(timer, 42); cleared = true },
     },
   })
@@ -428,8 +428,9 @@ test('pending polling waits eight seconds, skips in-flight ticks, retries and dr
     if (++calls === 1) throw new Error('temporary')
     return new Promise(resolve => { finish = resolve })
   }, value => results.push(value), err => results.push(err.message))
-  assert.equal(calls, 0)
-  await tick()
+  assert.equal(calls, 1)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(results, ['temporary'])
   const first = tick()
   await tick()
   assert.equal(calls, 2)
