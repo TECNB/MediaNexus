@@ -79,7 +79,9 @@ test('dashboard retries a failure and discards a late overview from the cancelle
     '@/lib/api/anime-follow': { getAnimeFollowOverview: signal => new Promise((resolve, reject) => pending.push({ signal, resolve, reject })) },
     '@/lib/java-api': { isJavaRequestCanceledError: () => false, getJavaErrorMessage: cause => cause.message },
     './follow-components': { FollowPoster: 'img', FollowDetails: 'dialog', FollowTaskLink: 'a' },
-    './rss-selection-modal': { RssSelectionModal: 'dialog' },
+    './rss-selection-modal': { RssSelectionModal: 'rss-dialog' },
+    './backfill-panel': { BackfillPanel: 'backfill' },
+    './subscription-actions': { SubscriptionActions: 'actions' },
   })
   const initial = render()
   pending[0].reject(new Error('读取失败'))
@@ -110,7 +112,9 @@ test('metrics clear conflicting selections and rule links open the matching sour
     }) },
     'react-router-dom': { Link: 'a', useSearchParams: () => [params, fn => fn(params)] },
     '@/lib/java-api': {}, './follow-components': { FollowPoster: 'img', FollowDetails: 'dialog', FollowTaskLink: 'a' },
-    './rss-selection-modal': { RssSelectionModal: 'dialog' },
+    './rss-selection-modal': { RssSelectionModal: 'rss-dialog' },
+    './backfill-panel': { BackfillPanel: 'backfill' },
+    './subscription-actions': { SubscriptionActions: 'actions' },
   })
   render()
   await new Promise(setImmediate)
@@ -118,7 +122,19 @@ test('metrics clear conflicting selections and rule links open the matching sour
   const dialog = render().all.find(n => n.type === 'dialog')
   assert.equal(dialog.props.initialTab, 'subscription')
   assert.equal(dialog.props.selectedRule, 19)
-  dialog.props.onClose()
+  assert.equal(dialog.props.backfill.props.subscription.rule_id, 7)
+  const actions = dialog.props.subscriptionActions({ rule_id: 19, current_enabled: false })
+  actions.props.onRss()
+  const rss = render().all.find(n => n.type === 'rss-dialog')
+  assert.equal(rss.props.subscription.rule_id, 19)
+  rss.props.onClose()
+  actions.props.onLocate(7)
+  assert.equal(render().all.find(n => n.type === 'dialog').props.selectedRule, 7)
+  actions.props.onChanged('暂停已确认')
+  render()
+  await new Promise(setImmediate)
+  assert.match(text(render().tree), /暂停已确认/)
+  assert.equal(render().all.some(n => n.type === 'dialog'), false)
   render().all.find(n => n.type === 'input').props.onChange({ target: { value: '无结果' } })
   assert.equal(render().all.filter(n => n.props.item).length, 0)
   render().click('返回全部追更')

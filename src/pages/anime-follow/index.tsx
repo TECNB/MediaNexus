@@ -13,6 +13,8 @@ import {
   formatFollowTime, inventoryLabel, isActiveAttempt, isSuspectedStale, issueReason, taskLabel,
   type FollowFilter, type WeekdayFilter,
 } from './follow-state'
+import { BackfillPanel } from './backfill-panel'
+import { SubscriptionActions } from './subscription-actions'
 import { RssSelectionModal } from './rss-selection-modal'
 
 const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2'
@@ -138,6 +140,12 @@ export function AnimeFollowPage() {
     calendarRef.current?.scrollIntoView({ block: 'start' })
   }
 
+  function subscriptionChanged(message: string) {
+    setNotice(message)
+    setModal(null)
+    setAttempt(value => value + 1)
+  }
+
   function openRss(source: AnimeFollowSource) {
     if (selected) setRss({ ...selected, ...source })
   }
@@ -151,7 +159,7 @@ export function AnimeFollowPage() {
     {notice && <p role="status" className="break-words rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">{notice}</p>}
     {status === 'loading' && <div role="status" className="flex min-h-64 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-500"><Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" />正在读取追更看板…</div>}
     {status === 'error' && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">{error}<Button type="button" variant="outline" onClick={() => setAttempt(value => value + 1)} className="ml-3 h-11">重试</Button></div>}
-    {status === 'success' && data && <>
+    {data && status !== 'error' && <>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
         {metrics.map(([key, label, unit, Icon, tone]) => <button key={key} type="button" onClick={() => applyMetric(key)}
           aria-pressed={!search && (key === 'TODAY' ? filter === 'TRACKING' && day === calendar.today : filter === key && day === 'ALL')}
@@ -241,12 +249,15 @@ export function AnimeFollowPage() {
       </div>
     </>}
     {selected && modal && <FollowDetails key={modal.rule} subscription={selected} initialTab={modal.tab} selectedRule={modal.rule}
-      onClose={() => setModal(null)} onRss={openRss} />}
+      onClose={() => setModal(null)} onRss={openRss}
+      backfill={<BackfillPanel key={selected.rule_id} subscription={selected} onRefresh={() => setAttempt(value => value + 1)} />}
+      subscriptionActions={source => <SubscriptionActions key={source.rule_id} subscription={source}
+        onChanged={subscriptionChanged} onLocate={rule => setModal({ rule, tab: 'subscription' })}
+        onRss={() => openRss(source)} />}
+    />}
     {rss && <RssSelectionModal key={rss.rule_id} subscription={rss} onClose={() => setRss(null)} onConfirmed={result => {
-      setNotice(`「${rss.title}」的 RSS 已保存。${result.message ?? ''}`)
       setRss(null)
-      setModal(null)
-      setAttempt(value => value + 1)
+      subscriptionChanged(`「${rss.title}」的 RSS 已保存。${result.message ?? ''}`)
     }} />}
     </PageContainer>
   </div>
