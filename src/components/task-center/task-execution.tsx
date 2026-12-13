@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { AlertTriangle, Check, ChevronLeft, ChevronDown, ChevronRight, CircleX, Clock3, Film, History, Link2, ListChecks, Loader2 } from 'lucide-react'
+import { ChevronLeft, ChevronDown, ChevronRight, Clock3, Film, History, Link2, ListChecks } from 'lucide-react'
 
+import { TaskProgress } from './task-progress'
 import { TaskLogPanel, type TaskLogPanelProps } from '@/components/operation-log/task-log-panel'
 import { aggregateTaskLogs, sanitizeLogText } from '@/lib/task-log'
-import { presentation, sourceLabel as source, steps, stepKeys } from './task-display'
+import { presentation, sourceLabel as source } from './task-display'
 import { cn } from '@/lib/utils'
 import type { OpenListTaskCenterDetail as Detail, OpenListTaskCenterLog, TaskDecision, TaskExecution } from '@/types/task-center'
 import { Badge, Checks, Files, type CheckKey, type EvidenceTarget } from './task-evidence'
@@ -108,22 +109,12 @@ function Progress({ detail, tone }: { detail: Detail; tone: Tone }) {
   const m = detail.execution?.milestones
   const { step, label } = presentation(detail.display)
   const times = [['T0', 'T1'], ['T1', 'T2'], ['T2', 'T4'], ['T4', 'T8']]
-  return <ol className="mt-4 grid grid-cols-5 border-t border-slate-100 pt-3" aria-label="五阶段进度">
-    {summary.stages.map((entry, index) => {
-      const current = index === step
-      const measured = times[index] && elapsed(m, times[index][0], times[index][1])
-      const passed = index < step || tone === 'ok'
-      const Icon = passed ? Check : tone === 'bad' ? CircleX : tone === 'warn' ? AlertTriangle : Loader2
-      return <li key={entry.key} aria-current={current ? 'step' : undefined} className="relative flex min-w-0 flex-col items-center gap-1 text-center text-xs">
-        {index < 4 && <div className={cn('absolute left-1/2 top-3.5 w-full border-t-2', passed ? 'border-emerald-300' : 'border-slate-200')} />}
-        <span className={cn('relative flex h-7 w-7 items-center justify-center rounded-full border ring-4 ring-white', passed ? tones.ok : current ? tones[tone] : tones.neutral)}>
-          {passed || current ? <Icon className="h-4 w-4" /> : index + 1}
-        </span>
-        <b className="mt-0.5">{steps[stepKeys[index]].label}</b>
-        <span className="text-slate-600">{current && !passed ? label : entry.key === 'succeeded' && passed ? '已完成' : measured != null || entry.durationMs != null ? duration(measured ?? entry.durationMs) : index > step && step >= 0 ? '未开始' : '未知'}</span>
-      </li>
-    })}
-  </ol>
+  const captions = summary.stages.map((entry, index) => {
+    const measured = times[index] && elapsed(m, times[index][0], times[index][1])
+    const passed = index < step || tone === 'ok'
+    return index === step && !passed ? label : entry.key === 'succeeded' && passed ? '已完成' : measured != null || entry.durationMs != null ? duration(measured ?? entry.durationMs) : index > step && step >= 0 ? '未开始' : '未知'
+  })
+  return <TaskProgress step={step} tone={tone} captions={captions} />
 }
 
 function logTarget(log: OpenListTaskCenterLog): EvidenceTarget | null {
@@ -222,7 +213,7 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
   return <div className="mx-auto max-w-6xl space-y-3 text-sm text-slate-900 [overflow-wrap:anywhere]">
     <header className="flex flex-wrap items-center justify-between gap-1 text-xs text-slate-600">
       {position >= 0 ? <div className="flex w-full items-center justify-between">
-        <button type="button" className="inline-flex min-h-10 items-center" onClick={() => navigate(-1)}><ChevronLeft size={16} />返回列表</button>
+        <button type="button" className="inline-flex min-h-10 items-center" onClick={() => navigate(-1)}><ChevronLeft size={16} />{location.state?.fromLtx ? '返回 LTX 原位替换' : '返回列表'}</button>
         {paths.length > 1 && <div className="flex items-center gap-2">
           <Link replace state={location.state} className={outline} aria-label="上一条" to={paths[(position + paths.length - 1) % paths.length]}><ChevronLeft size={16} /></Link>
           {position + 1} / {paths.length}
