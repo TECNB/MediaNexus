@@ -85,6 +85,10 @@ export function saveLtxReplacement(body: { enabled: boolean; daily_days: number;
   return request<LtxReplacementView>(() => javaApiClient.put('/api/v1/admin/ltx-replacement', body, { signal }))
 }
 
+export function resumeLtxTask(id: string, signal: AbortSignal) {
+  return request<LtxReplacementView>(() => javaApiClient.post(`/api/v1/admin/ltx-replacement/tasks/${encodeURIComponent(id)}/resume`, {}, { signal }))
+}
+
 export function pauseLtxReplacement(id: string, signal: AbortSignal) {
   return request<LtxReplacementView>(() => javaApiClient.post(`/api/v1/admin/ltx-replacement/runs/${encodeURIComponent(id)}/pause`, {}, { signal }))
 }

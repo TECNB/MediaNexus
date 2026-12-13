@@ -23,6 +23,7 @@ import {
 } from '@/lib/api/task-center'
 import { isJavaRequestCanceledError } from '@/lib/java-api'
 import { submitManualMagnet } from '@/lib/release-selection'
+import { resumeLtxTask } from '@/lib/api/ltx-replacement'
 import { useAuth } from '@/lib/use-auth'
 import { collectTaskLogHistory, sanitizeLogText, structuredLogDetail } from '@/lib/task-log'
 import type {
@@ -162,6 +163,7 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
   const detailRef = useRef<OpenListTaskCenterDetail | null>(null)
   const logScrollContainerRef = useRef<HTMLDivElement | null>(null)
   const [decision, setDecision] = useState<TaskDecision | null>(null)
+  const [ltxRequested, setLtxRequested] = useState(false)
   const [decisionNotice, setDecisionNotice] = useState('')
   const decisionController = useRef<AbortController | null>(null)
   const mounted = useRef(false)
@@ -676,7 +678,26 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
         onHistoryLoaded: handleHistoryLoaded, scrollContainerRef: logScrollContainerRef, onLogsScroll: handleLogsScroll,
       }}
     >
-      {detail.source_type === 'LTX' && <p role="note" className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">LTX 原位替换任务暂不支持在任务中心重试、取消或恢复。请查看日志排查，并前往 <Link to="/automation/ltx" className="font-medium underline focus-visible:outline focus-visible:outline-2">LTX 原位替换页</Link> 管理后续轮次。</p>}
+      {detail.source_type === 'LTX' && <section className="space-y-2 rounded-xl border bg-slate-50 p-4 text-sm">
+        <p>原轮次保留当时结果。请在 <Link to="/automation/ltx" className="underline">LTX 原位替换页</Link> 管理后续领取。</p>
+        {detail.status === 'INTERRUPTED' && /^LTX_(PUBLISHED|DELIVERY_INTENT|DELIVERING|DELIVERED)$/.test(detail.stage) &&
+          <button type="button" disabled={ltxRequested} className="min-h-11 font-semibold text-blue-700 disabled:opacity-50" onClick={async () => {
+            if (decisionController.current || ltxRequested || !window.confirm('核实原版备份、目标版本和播放入口，确认后继续该项交付。不会重新下载或清理备份。')) return
+            const controller = new AbortController()
+            decisionController.current = controller
+            setLtxRequested(true)
+            try {
+              await resumeLtxTask(detail.id, controller.signal)
+              if (mounted.current) setDecisionNotice('单项续接已受理，请查看本任务的最新核验记录。')
+            } catch {
+              if (mounted.current) setDecisionNotice('续接结果未核实，请刷新原任务，不要重复提交。')
+            } finally {
+              decisionController.current = null
+              if (mounted.current) void loadDetail(true)
+            }
+          }}>{ltxRequested ? '已请求续接' : '仅核实并续接当前交付'}</button>}
+        {ltxRequested && <button type="button" className="ml-3 min-h-11 underline" onClick={() => void loadDetail(true)}>刷新原任务</button>}
+      </section>}
 
       {showManualMagnetRetry ? (
         <section className="rounded-[28px] bg-white p-6 shadow-[0_18px_40px_rgba(15,23,42,0.035)]">

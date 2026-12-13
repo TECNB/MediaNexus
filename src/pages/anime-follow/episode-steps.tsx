@@ -15,13 +15,16 @@ export function EpisodeSteps({ event, compact = false, collected = false }: {
     const elapsed = Date.parse(times[index + 1] || '') - Date.parse(value || '')
     return elapsed >= 0 ? duration(elapsed) : index > step ? '未开始' : '未知'
   })
+  const combined = Date.parse(event.finished_at || '') - Date.parse(event.organizing_at || '')
   const failed = !isActiveAttempt(event) && event.status !== 'SUCCEEDED'
   const label = collected ? '已收录' : failed ? '需处理' : step === 4 ? '等待收录' : taskStages[step].label
   return <div className="flex min-w-0 flex-wrap items-center gap-2 py-1" aria-label={label}>
     {!compact && event.resumed_at && <small className="basis-full text-amber-800">已从原任务断点续接，阶段耗时包含中断等待</small>}
+    {!compact && step === 4 && !event.delivery_at && combined >= 0 &&
+      <small className="basis-full">历史未分段，整理与入库合计 {duration(combined)}</small>}
     <TaskProgress captions={compact ? undefined : captions} step={step} compact={compact} tone={failed ? 'bad' : step === 4 ? 'ok' : 'active'} />
     <Badge tone={collected ? 'ok' : failed ? 'bad' : step === 4 ? 'warn' : 'active'}
-      text={step < 4 ? `${label} · ${step + 1}/5` : label} />
+      text={step < 4 && !collected ? `${label} · ${step + 1}/5` : label} />
   </div>
 }
 

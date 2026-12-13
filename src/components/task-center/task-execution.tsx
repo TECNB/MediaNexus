@@ -237,7 +237,9 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
         <div className="hidden border-l border-slate-200 pl-4 sm:block"><span className="flex items-center gap-1 text-xs text-slate-600"><Clock3 className="h-4 w-4" />{detail.is_active ? '已用时' : '总用时'}</span><b className="text-lg">{duration(runtime)}</b></div>
       </div>
       <Progress detail={detail} tone={tone} />
-      {detail.source_type === 'LTX' && <small>阶段耗时来自轮次日志，旧记录缺失的阶段标为未知。</small>}
+      {detail.source_type === 'LTX' && <small>阶段耗时来自原轮次记录，单项续接不改写归档。缺少的阶段标为未知。</small>}
+      {detail.task_type === 'ANIME' && detail.status === 'SUCCEEDED' && execution?.milestones.T4 == null &&
+        elapsed(execution?.milestones, 'T2', 'T8') != null && <small>历史未分段，整理与入库合计 {duration(elapsed(execution?.milestones, 'T2', 'T8'))}</small>}
       {['ANIME', 'SERIES'].includes(detail.task_type) && <TaskStock key={detail.id} type={detail.task_type} id={detail.id} />}
       {!!execution?.milestones.CHECK_ACCEPTED && <p role="status" className="text-xs">
         核查受理 {date(new Date(execution.milestones.CHECK_ACCEPTED).toISOString())}
