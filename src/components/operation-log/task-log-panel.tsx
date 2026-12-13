@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type UIEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type UIEvent } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronDown, Copy, Download, Loader2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -84,6 +84,13 @@ export function TaskLogPanel({ task, taskType, tabs, locate, logs, lastWarning, 
     if (!debug && lastWarning?.task_id === task.id && !entries.some(log => log.id === lastWarning.id)) entries.push(lastWarning)
     return entries.sort((a, b) => a.id - b.id)
   }, [debug, logs, task.id, lastWarning])
+  const hasVisibleLogs = visibleLogs.length > 0
+  // Only position a newly opened log view. Polling must not pull readers away from older entries.
+  useLayoutEffect(() => {
+    const container = scrollContainerRef.current
+    if (container && hasVisibleLogs) container.scrollTop = container.scrollHeight
+  }, [taskType, task.id, debug, hasVisibleLogs, scrollContainerRef])
+
   const technicalCount = logs.filter(isTechnicalLog).length
 
   async function readHistory(action: 'history' | 'copy' | 'download') {
