@@ -48,6 +48,7 @@ export type AnimeFollowEpisode = {
 }
 
 export type AnimeFollowSource = {
+  site?: string | null
   rule_id: number
   group: string | null
   resolution: string | null

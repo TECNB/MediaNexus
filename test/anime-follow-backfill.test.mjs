@@ -10,7 +10,12 @@ const path = new URL('../src/pages/anime-follow/backfill-panel.tsx', import.meta
 function mount(subscription, storageBlocked = false) {
   const slots = [], calls = [], storage = new Map()
   let i, finish
+  const ids = {}
+  const source = readFileSync(new URL('../src/pages/anime-follow/operation-id.ts', import.meta.url), 'utf8')
+  runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
+    { exports: ids, crypto: { getRandomValues: bytes => bytes.fill(1) } })
   const mocks = {
+    './operation-id': ids,
     react: {
       useState(value) {
         const at = i++
@@ -66,6 +71,7 @@ test('one click sends only the rule and operation once, retains per-episode reas
   assert.deepEqual(view.render().links, ['/tasks/anime/task%2F1'])
   assert.match(view.render().text, /实际组/)
   assert.match(view.render().text, /暂无合适版本/)
+  assert.equal(mount({ ...sub, current_enabled: false }).render().button.disabled, true)
   assert.equal(mount({ ...sub, inventory: undefined }).render().button.disabled, true)
   assert.equal(mount({ ...sub, aired_episodes: [1] }).render().button.disabled, true)
 })

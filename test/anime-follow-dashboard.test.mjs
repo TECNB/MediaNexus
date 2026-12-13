@@ -64,12 +64,13 @@ function mount(file, name, props, mocks = {}) {
 }
 
 test('details switch between stock, the original attempt and the selected subscription', () => {
-  const render = mount('follow-components.tsx', 'FollowDetails', { subscription: item, onClose() {}, onRss() {} })
+  const render = mount('follow-components.tsx', 'FollowDetails', { subscription: { ...item, sources: [{ rule_id: 7, site: 'rss.example' }] }, onClose() {}, onRss() {} })
   assert.match(text(render().tree), /媒体库已有/)
   render().click('追更记录')
   assert.equal(render().all.find(n => n.props.event)?.props.event.task_id, 'original')
   render().click('订阅信息')
   assert.match(text(render().tree), /规则 #7/)
+  assert.match(text(render().tree), /rss.example/)
 })
 
 test('dashboard retries a failure and discards a late overview from the cancelled request', async () => {
@@ -143,4 +144,17 @@ test('metrics clear conflicting selections and rule links open the matching sour
   assert.equal(render().all.find(n => n.props.item).props.item.rule_id, 7)
   render().click('缺集待补1部')
   assert.equal(render().all.filter(n => n.props.item).length, 1)
+})
+
+test('each stacked dialog points to its own title and description', () => {
+  let id = 0
+  const modal = renderModule('follow-components.tsx', {
+    react: { useId: () => String(++id), useRef: () => ({}), useEffect() {} },
+    'react-router-dom': {}, '@/components/ui/button': { Button: 'button' }, '@/lib/utils': {}, './follow-state': {},
+  }).FollowModal
+  const dialogs = ['详情', '换源'].map(title => modal({ title }))
+  for (const attribute of ['aria-labelledby', 'aria-describedby']) {
+    assert.notEqual(dialogs[0].props[attribute], dialogs[1].props[attribute])
+    for (const dialog of dialogs) assert.ok(nodes(dialog).some(node => node.props.id === dialog.props[attribute]))
+  }
 })

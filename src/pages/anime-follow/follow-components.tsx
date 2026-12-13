@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
@@ -17,6 +17,8 @@ export function FollowPoster({ cover, fallbacks = [], title, small = false }: { 
 }
 
 export function FollowModal({ title, description, onClose, children }: { title: string; description: string; onClose: () => void; children: ReactNode }) {
+  const titleId = useId()
+  const descriptionId = useId()
   const ref = useRef<HTMLDialogElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -29,9 +31,9 @@ export function FollowModal({ title, description, onClose, children }: { title: 
       if (previousFocus?.isConnected) previousFocus.focus()
     }
   }, [])
-  return <dialog ref={ref} aria-labelledby="follow-dialog-title" aria-describedby="follow-dialog-description" onCancel={event => { event.preventDefault(); onClose() }} className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-xl backdrop:bg-slate-950/40 sm:p-6">
+  return <dialog ref={ref} aria-labelledby={titleId} aria-describedby={descriptionId} onCancel={event => { event.preventDefault(); onClose() }} className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-xl backdrop:bg-slate-950/40 sm:p-6">
     <div className="mb-5 flex items-start justify-between gap-4">
-      <div className="min-w-0"><h2 id="follow-dialog-title" className="break-words text-lg font-semibold">{title}</h2><p id="follow-dialog-description" className="mt-2 text-sm leading-6 text-slate-500">{description}</p></div>
+      <div className="min-w-0"><h2 id={titleId} className="break-words text-lg font-semibold">{title}</h2><p id={descriptionId} className="mt-2 text-sm leading-6 text-slate-500">{description}</p></div>
       <Button ref={closeRef} type="button" variant="outline" aria-label="关闭弹窗" onClick={onClose} className="h-11 w-11 shrink-0 p-0"><X aria-hidden="true" className="h-4 w-4" /></Button>
     </div>
     {children}
@@ -61,7 +63,7 @@ type DetailProps = {
 export function FollowDetails({ subscription, initialTab = 'progress', selectedRule, onClose, onRss, backfill, subscriptionActions }: DetailProps) {
   const [tab, setTab] = useState<DetailTab>(initialTab)
   const progress = episodeProgress(subscription)
-  const sources = [...(subscription.sources ?? [subscription])].sort((a, b) =>
+  const sources: AnimeFollowSource[] = [...(subscription.sources ?? [subscription])].sort((a, b) =>
     Number(b.rule_id === selectedRule) - Number(a.rule_id === selectedRule))
   return <FollowModal title={subscription.title} description={`第 ${subscription.season} 季 · ${inventoryLabel(subscription)}`} onClose={onClose}>
     <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="追更详情">
@@ -102,7 +104,7 @@ export function FollowDetails({ subscription, initialTab = 'progress', selectedR
       <p className="mb-3 text-sm text-slate-500">{subscription.binding_status === 'BOUND' ? '已绑定作品' : '绑定待核实'}{subscription.tmdb_id && ` · TMDB #${subscription.tmdb_id}`}</p>
       {sources.map(source => <article key={source.rule_id} className="mb-3 space-y-3 rounded-xl border border-slate-200 p-4">
         <h3 className="text-sm font-semibold">规则 #{source.rule_id} · {source.current_enabled ? '已启用' : '暂停 / 归档'}</h3>
-        <p className="break-words text-sm text-slate-600">{[source.group || '字幕组未知', source.resolution || '清晰度未知', source.subtitle || '字幕未知'].join(' · ')}</p>
+        <p className="break-words text-sm text-slate-600">{[source.site || '站点未知', source.group || '字幕组未知', source.resolution || '清晰度未知', source.subtitle || '字幕未知'].join(' · ')}</p>
         {subscriptionActions?.(source) ?? <Button type="button" variant="outline" onClick={() => onRss(source)}>替换 RSS</Button>}
       </article>)}
     </section>

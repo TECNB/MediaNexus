@@ -47,6 +47,7 @@ function mount(options = {}) {
   let cursor = 0, dirty = false, tree
   const { RssSelectionModal, SubscriptionActions } = load(options.state ? 'src/pages/anime-follow/subscription-actions.tsx' : 'src/pages/anime-follow/rss-selection-modal.tsx', {
     storage: store,
+    './operation-id': load('src/pages/anime-follow/operation-id.ts', {}),
     react: {
       useState(initial) {
         const index = cursor++

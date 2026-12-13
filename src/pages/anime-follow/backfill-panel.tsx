@@ -1,3 +1,4 @@
+import { requestUuid } from './operation-id'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
@@ -6,14 +7,6 @@ import type { AnimeBackfillBatch, AnimeFollowSubscription } from '@/types/anime-
 
 const statuses = { SUBMITTED: '已提交', SKIPPED: '已跳过', VERIFY: '待核实', FAILED: '失败', NOT_FOUND: '暂无资源' }
 const sources = { CURRENT: '当前 RSS', HISTORY: '同源历史', OTHER: '其他组 RSS' }
-
-function requestUuid() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6] & 15) | 64
-  bytes[8] = (bytes[8] & 63) | 128
-  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 function pendingBatch(key: string) {
   try { return sessionStorage.getItem(key) } catch { return null }
@@ -29,6 +22,7 @@ function rememberBatch(key: string, operation: string | null) {
 }
 
 function unavailableReason(sub: AnimeFollowSubscription) {
+  if (sub.current_enabled === false) return '请先恢复订阅，再补集。'
   if (sub.binding_status !== 'BOUND') return '请先核实作品和季度绑定。'
   if (sub.inventory?.status !== 'VERIFIED' || !sub.inventory.episodes) return '请先刷新并核实媒体库库存。'
   const owned = new Set(sub.inventory.episodes)
