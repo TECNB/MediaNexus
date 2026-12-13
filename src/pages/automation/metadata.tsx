@@ -4,12 +4,16 @@ import { PageContainer } from '@/components/layout/page-container'
 import { Button } from '@/components/ui/button'
 import { javaApiClient, getJavaErrorMessage, isJavaRequestCanceledError } from '@/lib/java-api'
 import type { JavaApiResponse } from '@/types/javdb-automation'
+import { validManualRating } from './manual-rating'
 import { AutomationNavigation } from './navigation'
 
 type Settings = { ingest: boolean; daily: boolean; time: string }
 type Snapshot = { rating: string; badge: string; cover: string }
 type Item = {
   created?: string | null
+  changes?: string[] | null
+  evidence?: string | null
+  version?: string | null
   identity?: string | null
   before?: Snapshot | null
   after?: Snapshot | null
@@ -42,16 +46,45 @@ function dateLabel(created: Item['created']) {
 const fields = [['rating', '评分'], ['badge', '角标'], ['cover', '封面']] as const
 function Changes({ item }: { item: Item }) {
   if (!item.before || !item.after) return <p>旧报告没有前后记录，重新核验后可查看。</p>
-  return <table className="w-full table-fixed text-left text-sm">
-    <thead className="text-xs text-slate-500"><tr><th className="w-1/5">项目</th><th>补全前</th><th>补全后</th></tr></thead>
-    <tbody>{fields.map(([key, label]) => <tr key={key} className="border-t border-slate-200">
-      <th className="py-1.5 font-medium">{label}</th><td>{item.before?.[key]}</td>
-      <td className={item.after?.[key] !== item.before?.[key] ? 'font-medium text-emerald-700' : ''}>{item.after?.[key]}</td>
-    </tr>)}</tbody>
-  </table>
+  return <div className="space-y-2 break-words">
+    <dl className="divide-y divide-slate-200">{fields.map(([key, label]) => {
+      const after = item.after?.[key]
+      const unknown = !after || /未核实|待核实|未知/.test(after)
+      return <div key={key} className="grid gap-1 py-2 sm:grid-cols-[1fr_2fr_2fr]">
+        <dt className="font-medium">{label}</dt>
+        <dd>补全前 · {item.before?.[key] || '待核实'}</dd>
+        <dd className={unknown ? 'font-semibold text-amber-800' : after !== item.before?.[key] ? 'font-medium text-emerald-700' : ''}>
+          补全后 · {after || '待核实'}</dd>
+      </div>
+    })}</dl>
+    {item.changes?.length ? <ul className="list-inside list-disc">{item.changes.map((value, i) => <li key={i}>{value}</li>)}</ul>
+      : <p>{!item.changes ? '历史报告未记录其他字段与登记变化' : item.evidence === '读回未确认' ? '尚无法确认实际变化' : '核对字段未见变化'}</p>}
+    {item.evidence && <small>{item.evidence}</small>}
+  </div>
+}
+
+function versionLabel(item: Item) {
+  return [item.name, item.version || '文件版本未记录，请先重新核验', 'Emby ' + item.id,
+    item.created && Number.isFinite(Date.parse(item.created)) ? new Date(item.created).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) + ' 收录（北京时间）' : '收录时间未知'].join(' · ')
+}
+
+function ManualRating({ item, blocked, save }: { item: Item; blocked: boolean; save: (score: number) => void }) {
+  const [input, setInput] = useState('')
+  const valid = validManualRating(input)
+  return <form className="flex flex-wrap items-center gap-2" onSubmit={e => {
+    e.preventDefault()
+    if (valid && item.version && !blocked && window.confirm(versionLabel(item) + '\n确认保存评分 ' + input + '？')) save(Number(input))
+  }}>
+    <label>人工评分 <input value={input} onChange={e => setInput(e.target.value)} inputMode="decimal" required
+      aria-invalid={!valid} aria-describedby="score-help" placeholder="0–10" className={field + ' w-24'} /></label>
+    <Button size="sm" disabled={blocked || !valid || !item.version}>保存评分</Button>
+    <small aria-live="polite" id="score-help" className={valid ? '' : 'text-amber-800'}>
+      {valid ? '保留人工评分，不参与冠军评选' : '请输入 0–10 分，最多一位小数'}</small>
+  </form>
 }
 
 function summary(item: Item) {
+  if (item.changes?.length) return item.changes.join(' · ')
   const changes = fields.filter(([k]) => item.after?.[k] && item.before?.[k] !== item.after[k] && item.after[k] !== '待核实')
   return changes.length ? changes.map(([k, label]) => label + ' ' + item.after?.[k]).join(' · ') : item.detail
 }
@@ -148,7 +181,7 @@ export function MetadataCompletionPage() {
   const blocked = busy || !!data?.running
   const rows = data?.report.items ?? []
   const shown = rows.filter(r => inFilter(r, filter) && (!source || source === r.source)
-    && (r.name + ' ' + r.id + ' ' + (r.code ?? '')).toLowerCase().includes(query.trim().toLowerCase()))
+    && (r.name + ' ' + r.id + ' ' + (r.version ?? '') + ' ' + (r.code ?? '')).toLowerCase().includes(query.trim().toLowerCase()))
   const progress = data?.progress
   const active = progress?.itemId ? rows.find(r => r.id === progress.itemId && r.source === progress.source) : null
   const pages = Math.max(1, Math.ceil(shown.length / 20))
@@ -194,7 +227,7 @@ export function MetadataCompletionPage() {
       </div>}
       {!data.running && feedback && <div role="status" className={box + ' space-y-2 text-sm'}>
         <div className="flex justify-between gap-3"><strong>{feedback}</strong><button onClick={() => setFeedback('')}>关闭</button></div>
-        {result && <><p>{result.detail}</p><Changes item={result} /></>}
+        {result && <><p className="[overflow-wrap:anywhere]">{versionLabel(result)}</p><p>{result.detail}</p><Changes item={result} /></>}
       </div>}
       <section className={box}>
         <div className="flex flex-wrap justify-between gap-2"><h3 className="font-semibold">全库检查结果</h3>
@@ -229,17 +262,11 @@ export function MetadataCompletionPage() {
               {r.code ? '核对来源' : '详情'}<ChevronDown className="size-4" />
             </button>
             {key === open && <div className="mb-3 space-y-3 rounded-xl bg-slate-50 p-4">
-              <p>{r.detail}</p>
+              <p className="[overflow-wrap:anywhere] font-semibold">{versionLabel(r)}</p>
+              <p className="break-words">{r.detail}</p>
               <Changes item={r} />
               {r.identity && r.source === 'Telegram' && ['MISSING', 'LATER_MISSING'].includes(r.status) &&
-                <form className="flex flex-wrap items-center gap-2" onSubmit={e => {
-                  e.preventDefault()
-                  void load('/rating', r, Number(new FormData(e.currentTarget).get('score')))
-                }}>
-                  <label>人工评分 <input name="score" type="number" required min="0" max="10" step="0.1" placeholder="0–10" className={field + ' w-24'} /></label>
-                  <Button size="sm" disabled={blocked}>保存评分</Button>
-                  <small>保留人工评分，不参与冠军评选</small>
-                </form>}
+                <ManualRating key={key} item={r} blocked={blocked} save={score => void load('/rating', r, score)} />}
               {r.code && <label className="flex items-center gap-2"><input type="checkbox" checked={confirmed === key} onChange={e => setConfirmed(e.target.checked ? key : '')} />已核实该影片为 {r.code}，允许匹配详情并补缺</label>}
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" disabled={blocked || (!!r.code && confirmed !== key)} onClick={() => void load('/check', r)}>{data.running && active === r ? '核验中…' : r.code ? '确认并补全' : '重新核验'}</Button>
