@@ -46,7 +46,7 @@ export function Checks({ checks, target, navigate }: {
 
 const kinds = { VIDEO: '正片', SUBTITLE: '字幕', DISCARD: '拟清理', UNKNOWN: '未识别' }
 const lanes = [
-  { key: 'mount', label: 'CD2 挂载', verified: '挂载可读', failed: '挂载失败', pending: '待核验', from: 'T4', to: 'T5' },
+  { key: 'mount', label: 'CD2 挂载', verified: '文件已核验', failed: '文件核验失败', pending: '待核验', from: 'T4', to: 'T5' },
   { key: 'strm', label: 'STRM', verified: '指针正确', failed: '指针失败', pending: '待生成', from: 'T5', to: 'T7' },
   { key: 'emby', label: 'Emby', verified: '已收录', failed: '收录失败', pending: '待收录', from: 'T7', to: 'T8' },
 ] as const
