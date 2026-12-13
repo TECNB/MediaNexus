@@ -15,6 +15,19 @@ function requestUuid() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
+function pendingBatch(key: string) {
+  try { return sessionStorage.getItem(key) } catch { return null }
+}
+
+function rememberBatch(key: string, operation: string | null) {
+  try {
+    if (operation) sessionStorage.setItem(key, operation)
+    else sessionStorage.removeItem(key)
+  } catch {
+    // The open dialog still retains the operation when browser storage is unavailable.
+  }
+}
+
 function unavailableReason(sub: AnimeFollowSubscription) {
   if (sub.binding_status !== 'BOUND') return '请先核实作品和季度绑定。'
   if (sub.inventory?.status !== 'VERIFIED' || !sub.inventory.episodes) return '请先刷新并核实媒体库库存。'
@@ -26,7 +39,7 @@ function unavailableReason(sub: AnimeFollowSubscription) {
 export function BackfillPanel({ subscription, onRefresh }: { subscription: AnimeFollowSubscription; onRefresh: () => void }) {
   const ruleId = subscription.rule_id
   const storageKey = `anime-follow-backfill:${ruleId}`
-  const [operation, setOperation] = useState(() => sessionStorage.getItem(storageKey))
+  const [operation, setOperation] = useState(() => pendingBatch(storageKey))
   const [batch, setBatch] = useState<AnimeBackfillBatch | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -46,13 +59,13 @@ export function BackfillPanel({ subscription, onRefresh }: { subscription: Anime
     setBatch(null)
     setError('')
     try {
-      sessionStorage.setItem(storageKey, id)
+      rememberBatch(storageKey, id)
       setOperation(id)
       const result = await (operation ? readAnimeBackfill(ruleId, id) : submitAnimeBackfill(ruleId, id))
       if (!active.current) return
       setBatch(result)
       if (result.complete) {
-        sessionStorage.removeItem(storageKey)
+        rememberBatch(storageKey, null)
         setOperation(null)
         if (result.results.some(row => row.status === 'SUBMITTED')) onRefresh()
       }

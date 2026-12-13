@@ -7,7 +7,7 @@ import ts from 'typescript'
 
 const require = createRequire(import.meta.url)
 const path = new URL('../src/pages/anime-follow/backfill-panel.tsx', import.meta.url)
-function mount(subscription) {
+function mount(subscription, storageBlocked = false) {
   const slots = [], calls = [], storage = new Map()
   let i, finish
   const mocks = {
@@ -31,7 +31,7 @@ function mount(subscription) {
   const component = {}
   runInNewContext(output.outputText, { exports: component, require: name => mocks[name] ?? require(name),
     crypto: { getRandomValues: bytes => bytes.fill(1) },
-    sessionStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
+    sessionStorage: { getItem: key => { if (storageBlocked) throw new Error('storage denied'); return storage.get(key) }, setItem: (key, value) => { if (storageBlocked) throw new Error('storage denied'); storage.set(key, value) }, removeItem: key => storage.delete(key) },
   })
   function render() {
     i = 0
@@ -68,4 +68,13 @@ test('one click sends only the rule and operation once, retains per-episode reas
   assert.match(view.render().text, /暂无合适版本/)
   assert.equal(mount({ ...sub, inventory: undefined }).render().button.disabled, true)
   assert.equal(mount({ ...sub, aired_episodes: [1] }).render().button.disabled, true)
+})
+
+test('blocked session storage does not prevent a submission', async () => {
+  const view = mount({ rule_id: 65, binding_status: 'BOUND', inventory: { status: 'VERIFIED', episodes: [] }, aired_episodes: [1] }, true)
+  const submit = view.render().button.onClick()
+  assert.equal(view.calls.length, 1)
+  view.finish({ complete: true, message: '已核查', results: [] })
+  await submit
+  assert.match(view.render().text, /已核查/)
 })
