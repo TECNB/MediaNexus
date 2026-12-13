@@ -8,20 +8,20 @@ import type { AnimeFollowCandidate, AnimeFollowRssChange, AnimeFollowRssParser, 
 import { FollowModal } from './follow-components'
 
 const control = 'h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 disabled:opacity-50'
-type PendingOperation = Pick<AnimeFollowRssChange, 'operation_id' | 'rule_id'>
+type PendingOperation = Pick<AnimeFollowRssChange, 'operation_id' | 'rule_id'> & { fill?: boolean }
 const storageKey = (ruleId: number) => `anime-follow:rss-change:${ruleId}`
 
 function readOperation(ruleId: number): PendingOperation | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(storageKey(ruleId)) ?? 'null')
     return value?.rule_id === ruleId && typeof value.operation_id === 'string' && value.operation_id.trim()
-      ? { operation_id: value.operation_id, rule_id: ruleId } : null
+      ? { operation_id: value.operation_id, rule_id: ruleId, fill: value.fill } : null
   } catch { return null }
 }
 
 function rememberOperation(ruleId: number, operation: PendingOperation | null) {
   try {
-    if (operation) sessionStorage.setItem(storageKey(ruleId), JSON.stringify({ operation_id: operation.operation_id, rule_id: ruleId }))
+    if (operation) sessionStorage.setItem(storageKey(ruleId), JSON.stringify({ operation_id: operation.operation_id, rule_id: ruleId, fill: operation.fill }))
     else sessionStorage.removeItem(storageKey(ruleId))
   } catch { /* Storage can be unavailable; the open modal still retains the operation. */ }
 }
@@ -46,6 +46,8 @@ export function RssSelectionModal({ subscription, onClose, onConfirmed }: { subs
   const [preview, setPreview] = useState<AnimeFollowRssChange | null>(null)
   const [unresolved, setUnresolved] = useState(Boolean(operation))
   const [previewing, setPreviewing] = useState(false)
+  const [includeExceptions, setIncludeExceptions] = useState(true)
+  const count = preview?.plan?.resources.filter(row => row.selected && (includeExceptions || !row.exception)).length ?? 0
   const [saving, setSaving] = useState(false)
   const [operationError, setOperationError] = useState<string | null>(null)
   const previewController = useRef<AbortController | null>(null)
@@ -144,7 +146,7 @@ export function RssSelectionModal({ subscription, onClose, onConfirmed }: { subs
       if (result.rule_id !== subscription.rule_id || !result.operation_id || result.status !== 'PREVIEW') throw new Error('预览响应不匹配，请重新预览。')
       setPreview(result)
       setOperation(result)
-      rememberOperation(subscription.rule_id, result)
+      setIncludeExceptions(true)
     } catch (cause) {
       if (!controller.signal.aborted && mounted.current) setOperationError(getJavaErrorMessage(cause) ?? 'RSS 预览失败。')
     } finally {
@@ -153,16 +155,19 @@ export function RssSelectionModal({ subscription, onClose, onConfirmed }: { subs
     }
   }
 
-  async function confirm() {
+  async function confirm(fill?: boolean) {
     if (actionLock.current || !operation) return
     actionLock.current = true
     confirmStarted.current = true
     setSaving(true)
     setUnresolved(true)
     setOperationError(null)
-    rememberOperation(subscription.rule_id, operation)
+    const pending = { operation_id: operation.operation_id, rule_id: operation.rule_id, fill }
+    setOperation(pending)
+    rememberOperation(subscription.rule_id, pending)
     try {
-      const result = await confirmAnimeFollowRss(operation.operation_id)
+      const result = await (fill === undefined ? confirmAnimeFollowRss(operation.operation_id)
+        : confirmAnimeFollowRss(operation.operation_id, fill))
       if (result.rule_id === subscription.rule_id && result.operation_id === operation.operation_id && result.status === 'CANCELLED') {
         rememberOperation(subscription.rule_id, null)
         confirmStarted.current = false
@@ -178,7 +183,7 @@ export function RssSelectionModal({ subscription, onClose, onConfirmed }: { subs
       rememberOperation(subscription.rule_id, null)
       if (mounted.current) onConfirmed(result)
     } catch (cause) {
-      if (mounted.current) setOperationError(`${getJavaErrorMessage(cause) ?? '保存结果未知。'} 请重新确认同一操作，不要新建预览。`)
+      if (mounted.current) setOperationError('正在核实换源结果，请继续确认原操作。')
     } finally {
       actionLock.current = false
       if (mounted.current) setSaving(false)
@@ -190,9 +195,9 @@ export function RssSelectionModal({ subscription, onClose, onConfirmed }: { subs
     try { previewHost = new URL(previewHost).hostname } catch { previewHost = '来源待核实' }
   }
 
-  return <FollowModal title={`替换 RSS · ${subscription.title}`} description="先预览服务器解析结果，再确认保存。关闭弹窗不会撤销已发送的保存请求。" onClose={close}>
-    <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-800">当前第 {subscription.season} 季 · {subscription.group || '字幕组未知'} · {subscription.current_enabled ? '启用' : '停用'}。仅替换 RSS 来源，保留规则 ID、TMDB 季绑定、集数偏移、历史记录及原启用状态。</p>
-    <fieldset disabled={locked} className="min-w-0 space-y-4">
+  return <FollowModal title={`替换 RSS · ${subscription.title}`} description={`第 ${subscription.season} 季 · ${subscription.group || '字幕组未知'}${preview ? ' → ' + (preview.group || '字幕组未知') : ' · 选择字幕组后预览实际资源'}`} onClose={close}>
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]" key={preview ? 'resources' : 'search'}>
+    {!preview && !unresolved && (<fieldset disabled={locked} className="min-w-0 space-y-4">
       <legend className="sr-only">RSS 来源</legend>
       <div aria-label="RSS 选择方式" className="mb-4 flex flex-wrap gap-2">{([['search', '搜索字幕组'], ['manual', '手动粘贴 RSS 链接']] as const).map(([value, label]) => <Button key={value} type="button" disabled={locked} aria-pressed={mode === value} variant={mode === value ? 'default' : 'outline'} onClick={() => { if (value !== mode && invalidate(true)) setMode(value) }} className="h-11">{label}</Button>)}</div>
       {mode === 'manual' ? <div>
@@ -207,14 +212,48 @@ export function RssSelectionModal({ subscription, onClose, onConfirmed }: { subs
         </form>
         {providerError && <p role="alert" className="text-sm text-rose-700">{providerError}<Button type="button" variant="outline" onClick={() => { if (invalidate(true)) setProviderAttempt(value => value + 1) }} className="ml-3 h-11">重试站点</Button></p>}
         <div className="grid grid-cols-2 gap-3">{([['resolution', '分辨率', resolution, setResolution], ['subtitle', '字幕', subtitle, setSubtitle]] as const).map(([field, label, value, setValue]) => <div key={field}><label htmlFor={`follow-rss-${field}`} className="mb-2 block text-xs font-medium">{label}</label><select id={`follow-rss-${field}`} value={value} onChange={event => { if (invalidate()) setValue(event.target.value) }} className={control}><option value="">全部</option>{[...new Set(items.map(item => item[field] || '未知'))].sort().map(option => <option key={option}>{option}</option>)}</select></div>)}</div>
-        <div aria-live="polite" aria-busy={loading} className="max-h-72 space-y-2 overflow-y-auto">
+        <div aria-live="polite" aria-busy={loading} className="space-y-2">
           {loading ? <p role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />正在搜索候选…</p> : error ? <p role="alert" className="text-sm text-rose-700">{error}<Button type="button" variant="outline" onClick={() => { if (invalidate(true)) setRequest(current => ({ ...current, attempt: current.attempt + 1 })) }} className="ml-3 h-11">重试</Button></p> : providers.length > 0 && !visible.length ? <p className="py-8 text-center text-sm text-slate-500">没有符合条件的候选，调整名称、站点或筛选，也可手动输入 RSS。</p> : visible.map((item, index) => <button key={`${item.candidate_ref}:${index}`} type="button" disabled={locked || !item.candidate_ref} aria-pressed={selection === item} onClick={() => { if (invalidate()) setSelection(item) }} className={cn('w-full rounded-lg border p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500', selection === item ? 'border-slate-900 bg-slate-100' : 'border-slate-200 hover:bg-slate-50')}><span className="block break-words text-sm font-semibold">{item.title} · 第 {item.season} 季</span><span className="mt-1 block break-words text-xs text-slate-500">{[item.group || '字幕组未知', item.resolution, item.subtitle, item.source].filter(Boolean).join(' · ')}{item.subscribed ? ' · 已有订阅' : ''}</span></button>)}
         </div>
       </div>}
-    </fieldset>
-    {preview && <div role="status" className="mt-5 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><h3 className="font-semibold">服务器预览 · 确认后保存</h3><p className="break-words">字幕组：{preview.group || '未知'}</p><p className="break-all text-xs">{previewHost}</p>{preview.message && <p>{preview.message}</p>}</div>}
-    {unresolved && <p role="status" className="mt-4 break-words text-sm text-amber-800">保存结果待确认。已保留操作 {operation?.operation_id}；可重新确认同一操作，关闭后重新打开也可继续。</p>}
-    {operationError && <p role="alert" className="mt-4 text-sm text-rose-700">{operationError}</p>}
-    <div className="mt-5 flex flex-wrap justify-end gap-3"><Button type="button" variant="outline" disabled={previewing || saving} onClick={close} className="h-11">关闭</Button><Button type="button" disabled={previewing || saving || (!operation && (!canPreview || loading))} onClick={() => { if (operation) void confirm(); else void createPreview() }} className="h-11">{saving ? '正在保存…' : previewing ? '正在预览…' : unresolved ? '重新确认同一操作' : operation ? '确认保存 RSS' : '预览 RSS'}</Button></div>
+    </fieldset>)}
+    {preview && <section className="space-y-3 text-sm">
+      <p className="text-xs text-slate-500">{previewHost} · {preview.message}</p>
+      {preview.plan && <>
+        <div className="space-y-2 rounded-xl bg-slate-50 p-3">
+          <strong>RSS 共 {preview.plan.count} 条 · 可补 {count} 集 · 保留已收录 {preview.plan.collected} 集</strong>
+          <p className="text-xs text-slate-600">{preview.plan.notice || '优先新源，缺少的集数会尝试同组历史和其他字幕组。'}</p>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={includeExceptions} disabled={locked}
+            onChange={event => setIncludeExceptions(event.target.checked)} />同时补异常集</label>
+        </div>
+        <ol className="divide-y divide-slate-100">{preview.plan.resources.map((row, index) => {
+          const selected = row.selected && (includeExceptions || !row.exception)
+          const reason = row.selected && !selected ? '未选择异常集' : row.reason
+          return <li key={index} className="space-y-1 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong>{row.episode ? 'E' + String(row.episode).padStart(2, '0') : '集号未知'} · {row.group || '字幕组未知'}</strong>
+              <span className={cn('rounded-md px-2 py-1 text-xs', selected ? 'bg-blue-50 text-blue-800' : reason === '已收录' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600')}>
+                {selected || reason === '已收录' ? reason : '跳过 · ' + reason}</span>
+            </div>
+            <p className="break-words">{row.title}</p>
+            <p className="text-xs text-slate-500">{[{ CURRENT: '新 RSS', HISTORY: '同组历史', OTHER: '其他字幕组兜底' }[row.source], row.resolution, row.subtitle, row.exception && '异常集'].filter(Boolean).join(' · ')}</p>
+          </li>
+        })}</ol>
+      </>}
+    </section>}
+    </div>
+    {unresolved && !saving && <p role="status" className="py-2 text-sm text-amber-800">已保留原操作，核实前不会重复提交。</p>}
+    {operationError && <p role="alert" className="py-2 text-sm text-rose-700">{operationError}</p>}
+    <footer className="mt-3 flex shrink-0 flex-wrap justify-end gap-2 border-t pt-3">
+      {unresolved ? <Button disabled={saving} onClick={() => void confirm(operation?.fill)}>{saving ? '正在保存…' : '重新确认同一操作'}</Button>
+        : preview ? <>
+          <Button variant="ghost" className="mr-auto" onClick={() => { setPreview(null); setOperation(null) }}>上一步</Button>
+          <Button variant="outline" onClick={() => void confirm()}>仅保存 RSS</Button>
+          <Button disabled={!count} onClick={() => void confirm(includeExceptions)}>保存并补集</Button>
+        </> : <>
+          <Button variant="outline" disabled={previewing} onClick={close}>关闭</Button>
+          <Button disabled={previewing || !canPreview || loading} onClick={() => void createPreview()}>{previewing ? '正在预览…' : '预览 RSS'}</Button>
+        </>}
+    </footer>
   </FollowModal>
 }

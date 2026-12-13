@@ -62,7 +62,7 @@ test('one click sends only the rule and operation once, retains per-episode reas
   const first = button.onClick()
   button.onClick()
   assert.equal(view.render().button.disabled, true)
-  assert.deepEqual(view.calls, [[65, '01010101-0101-4101-8101-010101010101']])
+  assert.deepEqual(JSON.parse(JSON.stringify(view.calls)), [[65, '01010101-0101-4101-8101-010101010101', true, [2, 3]]])
   view.finish({ complete: true, message: '完成', results: [
     { episode: 2, status: 'SUBMITTED', group: '实际组', task_id: 'task/1', reason: '等待入库' },
     { episode: 3, status: 'NOT_FOUND', reason: '暂无合适版本' },
@@ -71,9 +71,9 @@ test('one click sends only the rule and operation once, retains per-episode reas
   assert.deepEqual(view.render().links, ['/tasks/anime/task%2F1'])
   assert.match(view.render().text, /实际组/)
   assert.match(view.render().text, /暂无合适版本/)
-  assert.equal(mount({ ...sub, current_enabled: false }).render().button.disabled, true)
-  assert.equal(mount({ ...sub, inventory: undefined }).render().button.disabled, true)
-  assert.equal(mount({ ...sub, aired_episodes: [1] }).render().button.disabled, true)
+  assert.equal(mount({ ...sub, current_enabled: false }).render().button, undefined)
+  assert.equal(mount({ ...sub, inventory: undefined }).render().button, undefined)
+  assert.equal(mount({ ...sub, aired_episodes: [1] }).render().button, undefined)
 })
 
 test('blocked session storage does not prevent a submission', async () => {

@@ -120,7 +120,7 @@ test('original attempts stay linked while current issues, transfers and stock us
   assert.equal(state.taskPath(item.history[0]), '/tasks/anime/interrupted')
   assert.equal(state.issueReason(item, item.history[0]), null)
   assert.equal(state.issueReason(item, item.history[1]), null)
-  assert.match(state.issueReason(item, item.history[4]), /核查交付/)
+  assert.match(state.issueReason(item, item.history[4]), /原任务成功，Emby 未收录/)
   assert.equal(state.followMetrics([item], 7).ACTIVE, 2)
   assert.equal(state.followMetrics([item], 7).ATTENTION, 1)
   assert.equal(state.followMetrics([item], 7).GAPS, 1)
@@ -134,4 +134,21 @@ test('original attempts stay linked while current issues, transfers and stock us
   assert.equal(rows.find(r => r.episode === 13).status, '待播')
   assert.equal(state.issueReason(subscription(), item.history[4]), null)
   assert.equal(state.taskLabel({ status: 'FAILED', stage: 'failed' }), '失败')
+})
+
+test('progress follows the real delivery stage and never credits missing inventory', () => {
+  const task = { episode: 4, source: 'BACKFILL', status: 'ORGANIZING', stage: 'strm_delivery' }
+  const item = subscription({ history: [task], inventory: { status: 'VERIFIED', episodes: [], checked_at: '2026-12-13T10:01:00Z' } })
+  assert.equal(state.executionStep(task), 3)
+  task.status = 'SUCCEEDED'
+  task.finished_at = '2026-12-13T10:00:30Z'
+  assert.equal(state.executionStep(task), 4)
+  assert.equal(state.waitingForCollection(item, task), true)
+  assert.equal(state.issueReason(item, task), null)
+  assert.match(state.inventoryLabel(item), /已收录 0/)
+  item.inventory.episodes.push(4)
+  assert.equal(state.waitingForCollection(item, task), false)
+  assert.equal(state.episodeProgress(item)[0].status, '已收录')
+  assert.match(state.taskProblem({ error_message: 'Expected exactly one video; all files retained' }), /唯一正片/)
+  assert.doesNotMatch(state.taskProblem({ error_message: '[OFFLINE_UNRESOLVED] restart' }), /OFFLINE/)
 })

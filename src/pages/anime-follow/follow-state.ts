@@ -13,7 +13,7 @@ export const taskStatusCopy: Record<string, string> = {
   SUCCEEDED: '任务成功', PARTIAL_SUCCESS: '部分完成', FAILED: '失败', INTERRUPTED: '已中断', UNKNOWN: '任务状态未知',
 }
 export const stageCopy: Record<string, string> = {
-  created: '任务创建', submitted: '已提交', downloading: '下载中', organizing: '整理中',
+  strm_delivery: '入库中', delivery_failed: '入库失败', created: '任务创建', submitted: '已提交', downloading: '下载中', organizing: '整理中',
   succeeded: '任务成功', done: '已完成', failed: '失败', interrupted: '已中断',
 }
 export function isInProgress(status: string) {
@@ -115,12 +115,18 @@ export function isActiveAttempt(event: AnimeFollowEpisode) {
   return event.current_attempt !== false && isInProgress(event.status)
 }
 
+export function waitingForCollection(item: AnimeFollowSubscription, event: AnimeFollowEpisode) {
+  return event.current_attempt !== false && event.source === 'BACKFILL' && event.status === 'SUCCEEDED'
+    && !item.inventory?.episodes?.includes(event.episode)
+    && Date.parse(item.inventory?.checked_at ?? '') - Date.parse(event.finished_at ?? '') < 120000
+}
+
 export function issueReason(item: AnimeFollowSubscription, event: AnimeFollowEpisode) {
-  if (event.current_attempt === false) return null
+  if (event.current_attempt === false || waitingForCollection(item, event)) return null
   const episodes = item.inventory?.status === 'VERIFIED' ? item.inventory.episodes : null
   if (episodes?.includes(event.episode)) return null
-  if (event.status === 'SUCCEEDED' && episodes) return '任务成功但库内未见，请核查交付与同步'
-  if (needsAttention(event.status)) return event.error_message || taskStatusCopy[event.status]
+  if (event.status === 'SUCCEEDED' && episodes) return '原任务成功，Emby 未收录'
+  if (needsAttention(event.status)) return taskProblem(event)
   return null
 }
 
@@ -140,8 +146,8 @@ export function followMetrics(items: AnimeFollowSubscription[], today: number) {
 }
 
 export function taskLabel(event: AnimeFollowEpisode) {
-  const status = taskStatusCopy[event.status] ?? event.status
-  const stage = event.stage && (stageCopy[event.stage] ?? event.stage)
+  const status = taskStatusCopy[event.status] ?? '任务待核实'
+  const stage = event.stage && stageCopy[event.stage]
   return stage && stage !== status && event.stage?.toUpperCase() !== event.status ? `${status} · ${stage}` : status
 }
 
@@ -169,4 +175,24 @@ export function episodeProgress(item: AnimeFollowSubscription) {
     const path = evidence && !automatic ? `/tasks/anime/${encodeURIComponent(evidence.task_id)}` : event && taskPath(event)
     return { episode, status, source, issue, event, path }
   })
+}
+
+export function executionStep(event: AnimeFollowEpisode) {
+  if (event.status === 'SUCCEEDED') return 4
+  if (/delivery|verify|refresh|identity_isolated/.test(event.stage ?? '')) return 3
+  if (event.status === 'ORGANIZING' || event.stage === 'organizing' || /video|destination|整理/i.test(event.error_message ?? '')) return 2
+  return event.status === 'PENDING' ? 0 : 1
+}
+
+export function taskProblem(event: AnimeFollowEpisode, detail = false) {
+  const error = event.error_message ?? ''
+  if (error.includes('Expected exactly one video')) return detail
+    ? '未找到正片或找到多个视频，文件已保留。请核对资源或换源补集。' : '未能识别唯一正片，文件已保留'
+  if (error.includes('OFFLINE_UNRESOLVED')) return detail
+    ? '补集前将核实原下载，无法确认已停止时会跳过。' : '服务重启，云端结果待核实'
+  if (/destination (already )?exists/i.test(error)) return detail
+    ? '目录里已有同名视频，原文件与新下载均已保留。请核对任务和 Emby 收录情况。' : '已有同名文件，未覆盖'
+  if (event.status === 'INTERRUPTED') return '原任务已中断'
+  if (event.status === 'UNKNOWN') return '原任务待核实'
+  return executionStep(event) === 3 ? '入库失败，请核查交付' : executionStep(event) === 2 ? '整理失败，请核对资源' : '下载失败，请核查原任务'
 }

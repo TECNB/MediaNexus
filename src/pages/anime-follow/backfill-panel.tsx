@@ -2,7 +2,7 @@ import { requestUuid } from './operation-id'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { readAnimeBackfill, submitAnimeBackfill } from '@/lib/api/anime-follow'
+import { readAnimeBackfill, submitAnimeBackfill, verifyAnimeCloud } from '@/lib/api/anime-follow'
 import type { AnimeBackfillBatch, AnimeFollowSubscription } from '@/types/anime-follow'
 
 const statuses = { SUBMITTED: '已提交', SKIPPED: '已跳过', VERIFY: '待核实', FAILED: '失败', NOT_FOUND: '暂无资源' }
@@ -26,15 +26,15 @@ function unavailableReason(sub: AnimeFollowSubscription) {
   if (sub.binding_status !== 'BOUND') return '请先核实作品和季度绑定。'
   if (sub.inventory?.status !== 'VERIFIED' || !sub.inventory.episodes) return '请先刷新并核实媒体库库存。'
   const owned = new Set(sub.inventory.episodes)
-  if (!sub.aired_episodes?.some(number => !owned.has(number))) return '暂无已确认播出且未收录的正片。'
+  if (!sub.aired_episodes?.some(number => !owned.has(number))) return sub.aired_episodes?.length ? '已播剧集已收齐。' : '暂未确认已播正片。'
   return null
 }
 
-export function BackfillPanel({ subscription, onRefresh }: { subscription: AnimeFollowSubscription; onRefresh: () => void }) {
+export function BackfillPanel({ subscription, onRefresh, onRss, initialBatch }: { initialBatch?: AnimeBackfillBatch | null; subscription: AnimeFollowSubscription; onRefresh: () => void; onRss: () => void }) {
   const ruleId = subscription.rule_id
   const storageKey = `anime-follow-backfill:${ruleId}`
   const [operation, setOperation] = useState(() => pendingBatch(storageKey))
-  const [batch, setBatch] = useState<AnimeBackfillBatch | null>(null)
+  const [batch, setBatch] = useState<AnimeBackfillBatch | null>(initialBatch ?? null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pending = useRef(false)
@@ -43,10 +43,30 @@ export function BackfillPanel({ subscription, onRefresh }: { subscription: Anime
     active.current = true
     return () => { active.current = false }
   }, [])
+  const [includeExceptions, setIncludeExceptions] = useState(true)
+  const [cloud, setCloud] = useState<Record<string, string>>({})
+  const uncertain = subscription.history?.filter(event => event.current_attempt !== false && event.task_id &&
+    event.error_message?.includes('OFFLINE_UNRESOLVED') && !subscription.inventory?.episodes?.includes(event.episode)) ?? []
+  async function verify(task: string) {
+    setCloud(previous => ({ ...previous, [task]: '核实中' }))
+    const stopped = await verifyAnimeCloud(ruleId, task).catch(() => false)
+    if (active.current) setCloud(previous => ({ ...previous, [task]: stopped ? '已确认无在途任务，可补集' : '云端结果待核实，暂不补集' }))
+  }
   const reason = unavailableReason(subscription)
+  const candidates = subscription.aired_episodes?.filter(n => {
+    if (subscription.inventory?.episodes?.includes(n)) return false
+    const task = subscription.history?.find(event => event.episode === n && event.current_attempt !== false)
+    if (task?.error_message?.includes('OFFLINE_UNRESOLVED') && cloud[task.task_id ?? ''] !== '已确认无在途任务，可补集') return false
+    return !task || includeExceptions && ['SUCCEEDED', 'FAILED', 'INTERRUPTED', 'PARTIAL_SUCCESS'].includes(task.status)
+  }) ?? []
+  useEffect(() => {
+    if (!operation || busy || error) return
+    const timer = setTimeout(() => void run(), 3500)
+    return () => clearTimeout(timer)
+  }, [operation, busy, error, batch])
 
   async function run() {
-    if (pending.current || (!operation && reason)) return
+    if (pending.current || (!operation && (reason || !candidates.length))) return
     const id = operation || requestUuid()
     pending.current = true
     setBusy(true)
@@ -55,8 +75,14 @@ export function BackfillPanel({ subscription, onRefresh }: { subscription: Anime
     try {
       rememberBatch(storageKey, id)
       setOperation(id)
-      const result = await (operation ? readAnimeBackfill(ruleId, id) : submitAnimeBackfill(ruleId, id))
-      if (!active.current) return
+      const result = await (operation ? readAnimeBackfill(ruleId, id) : submitAnimeBackfill(ruleId, id, includeExceptions, candidates))
+      if (!active.current) {
+        if (result.complete) {
+          rememberBatch(storageKey, null)
+          onRefresh()
+        }
+        return
+      }
       setBatch(result)
       if (result.complete) {
         rememberBatch(storageKey, null)
@@ -74,20 +100,29 @@ export function BackfillPanel({ subscription, onRefresh }: { subscription: Anime
   return <section className="space-y-3 rounded-xl border border-slate-200 p-3 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="min-w-40 flex-1 text-xs leading-5 text-slate-600">
-        {operation ? '请先核实本次补集结果。' : reason ?? '自动匹配本季缺集，优先原字幕组，不更换订阅。入库后才更新库存。'}
+        {operation ? '请先核实本次补集结果。' : reason ?? '优先当前字幕组，资源不足时查找历史和其他组，不更换订阅。'}
       </p>
-      <Button type="button" className="h-11 shrink-0" disabled={busy || Boolean(!operation && reason)} onClick={run}>
-        {busy ? '处理中…' : operation ? '查询补集结果' : '一键补集'}
+      {(!reason || operation) && <>
+      <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={includeExceptions}
+        disabled={busy || !!operation} onChange={e => setIncludeExceptions(e.target.checked)} />同时补异常集</label>
+      <Button type="button" className="h-11 shrink-0" disabled={busy || Boolean(!operation && (reason || !candidates.length))} onClick={run}>
+        {busy ? '处理中…' : operation ? '查询补集结果' : `一键补集 · ${candidates.length} 集`}
       </Button>
+      <Button type="button" variant="outline" className="h-11" disabled={busy || !!operation} onClick={onRss}>换源补集</Button>
+      </>}
     </div>
+    {uncertain.map(event => <div key={event.task_id} className="flex flex-wrap items-center gap-2 text-xs">
+      E{String(event.episode).padStart(2, '0')} · {cloud[event.task_id!] ?? '服务重启，云端结果待核实'}
+      <Button variant="outline" disabled={busy || cloud[event.task_id!] === '核实中'} onClick={() => void verify(event.task_id!)}>核实云端</Button>
+    </div>)}
     <div role="status">{error || batch?.message}</div>
-    {batch && <ol className="divide-y divide-slate-100">{batch.results.map(row =>
+    {batch && <ol className="divide-y divide-slate-100">{batch.results.filter(row => row.status !== 'SUBMITTED' || !subscription.history?.some(event => event.task_id === row.task_id)).map(row =>
       <li key={row.episode} className="flex flex-wrap items-center justify-between gap-2 py-2">
         <div className="min-w-0 flex-1 break-words">
           第 {row.episode} 集 · {statuses[row.status]}{row.source && ` · ${sources[row.source]}`}{row.group && ` · ${row.group}`}
           <p className="text-xs leading-5 text-slate-500">{row.reason}</p>
         </div>
-        {row.task_id && <Link className="py-2 text-blue-700 underline" to={`/tasks/anime/${encodeURIComponent(row.task_id)}`}>查看任务</Link>}
+        {row.task_id && <Button asChild variant="outline"><Link to={`/tasks/anime/${encodeURIComponent(row.task_id)}`}>查看任务</Link></Button>}
       </li>)}</ol>}
   </section>
 }

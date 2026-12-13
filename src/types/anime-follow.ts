@@ -28,6 +28,7 @@ export type AnimeFollowSubscriptionResult = {
 export type AnimeFollowStatus = 'PAUSED' | 'COMPLETE' | 'WAITING_FIRST' | 'TRACKING' | 'STALE'
 
 export type AnimeFollowEpisode = {
+  batch_id?: string | null
   current_attempt?: boolean
   rule_id?: string
   task_created_at?: string | null
@@ -120,6 +121,23 @@ export type AnimeFollowRssPreviewRequest =
   | { rss_url: string; parser: AnimeFollowRssParser }
 
 export type AnimeFollowRssChange = {
+  plan?: {
+    count: number
+    collected: number
+    notice: string
+    resources: Array<{
+      episode: number | null
+      title: string
+      group: string
+      resolution: string
+      subtitle: string
+      source: 'CURRENT' | 'HISTORY' | 'OTHER'
+      exception: boolean
+      selected: boolean
+      reason: string
+    }>
+  } | null
+  batch?: AnimeBackfillBatch | null
   operation_id: string
   rule_id: number
   status: 'PREVIEW' | 'CONFIRMED' | 'CANCELLED'
