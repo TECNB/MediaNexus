@@ -145,7 +145,7 @@ export type TaskExecutionFile = {
   reason: string | null
   mount_issue?: string | null
   pointer_name?: string | null
-  mount: TaskFileStatus | null
+  mount: TaskFileStatus | 'SKIPPED' | null
   strm: TaskFileStatus | null
   emby: TaskFileStatus | null
 }

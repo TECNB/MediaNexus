@@ -115,3 +115,14 @@ test('手动选择阻止抢焦点，快速完成仍能回看，轮询不复用�
   assert.equal(retainEvidence(before, next).files[0].mount, null)
   assert.equal(deliveryProgress({ ...next, files: [] })[0].status, '未知')
 })
+
+test('普通入库跳过挂载，不显示挂载进度或虚构核验记录', () => {
+  const e = fixture()
+  delete e.milestones.T5
+  for (const file of e.files) file.mount = 'SKIPPED'
+  assert.deepEqual(deliveryProgress(e).map(item => item.key), ['strm', 'emby'])
+  assert.deepEqual(counts(e), [12, 12])
+  assert.equal(motionScenes(e).some(scene => scene.operation === 'mount'), false)
+  assert.equal(motionScenes(e).at(-1).operation, 'complete')
+  assert.doesNotMatch(render(e), /挂载/)
+})

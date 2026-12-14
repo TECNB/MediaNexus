@@ -3,13 +3,13 @@ import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react'
 
 import { sanitizeLogText } from '@/lib/task-log'
 import { cn } from '@/lib/utils'
-import type { TaskExecution, TaskExecutionFile, TaskFileStatus } from '@/types/task-center'
+import type { TaskExecution, TaskExecutionFile } from '@/types/task-center'
 
 export type CheckKey = TaskExecution['checks'][number]['key']
 export type FileKind = TaskExecutionFile['kind']
 export type EvidenceTarget = CheckKey | FileKind | 'mount' | 'strm' | 'emby'
 
-import { lanes, motionScenes } from './organization-motion'
+import { deliveryLanes, lanes, motionScenes } from './organization-motion'
 import { OrganizationMotion } from './organization-motion-view'
 import { duration, elapsed, episodeLabel, tones, type Tone } from './execution-format'
 
@@ -47,7 +47,7 @@ export function Checks({ checks, target, navigate }: {
 }
 
 const kinds = { VIDEO: '正片', SUBTITLE: '字幕', RETAIN: '暂存保留', DISCARD: '待清理', UNKNOWN: '未识别' }
-function result(lane: typeof lanes[number], status: TaskFileStatus | null): { text: string; tone: Tone } {
+function result(lane: Pick<typeof lanes[number], 'verified' | 'failed' | 'pending'>, status: TaskExecutionFile['mount']): { text: string; tone: Tone } {
   if (status === 'VERIFIED') return { text: lane.verified, tone: 'ok' }
   if (status === 'FAILED') return { text: lane.failed, tone: 'bad' }
   if (status === 'PENDING') return { text: lane.pending, tone: 'active' }
@@ -71,7 +71,7 @@ function FileDetail({ file, cleaned = false }: { file: TaskExecutionFile; cleane
     {file.target_name && <p className="font-medium text-slate-950">→ {sanitizeLogText(file.target_name)}</p>}
     {cleaned ? <p className="text-xs leading-5">已从暂存区清理，云端清单已确认</p>
       : file.reason && <p className="text-xs leading-5">{sanitizeLogText(file.reason)}</p>}
-    {file.kind === 'VIDEO' && lanes.map(lane => <div className="flex items-center justify-between border-t border-slate-200 pt-2" key={lane.key}>
+    {file.kind === 'VIDEO' && deliveryLanes([file]).map(lane => <div className="flex items-center justify-between border-t border-slate-200 pt-2" key={lane.key}>
       {lane.label}<Badge {...result(lane, file[lane.key])} />
     </div>)}
   </div>
@@ -133,7 +133,7 @@ export function Files({ execution, target, entering }: { entering?: boolean; exe
       {motion && !!missing.length && <p className="text-amber-800">新包缺少第 {missing.join('、')} 集</p>}
       <h3 className="font-semibold">本次任务交付耗时</h3>
       <dl className="grid grid-cols-3 gap-1 text-xs text-slate-600">
-        {lanes.map(item => <div key={item.key}><dt>{item.label}</dt><dd className="mt-1 font-semibold text-slate-900">{duration(elapsed(execution?.milestones, item.from, item.to))}</dd></div>)}
+        {deliveryLanes(files).map(item => <div key={item.key}><dt>{item.label}</dt><dd className="mt-1 font-semibold text-slate-900">{duration(elapsed(execution?.milestones, item.from, item.to))}</dd></div>)}
       </dl>
     </>}
   </div>

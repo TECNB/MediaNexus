@@ -21,10 +21,17 @@ export function batchState(batch: PublicationBatch) {
   return batch.returned != null ? '已收到回执 · 待核验' : '已登记 · 写入结果待核实'
 }
 
+export function deliveryLanes(files: TaskExecutionFile[]) {
+  const videos = files.filter(file => file.kind === 'VIDEO')
+  if (!videos.length || !videos.every(file => file.mount === 'SKIPPED')) return lanes
+  return [{ ...lanes[1], from: 'T4' }, lanes[2]] as const
+}
+
 export function deliveryProgress(e: TaskExecution) {
   const files = e.files.filter(file => file.kind === 'VIDEO')
-  const phase = lanes.findIndex(lane => lane.key.toUpperCase() === e.phase)
-  return lanes.map(({ key, label, from, to }, index) => {
+  const visible = deliveryLanes(files)
+  const phase = visible.findIndex(lane => lane.key.toUpperCase() === e.phase)
+  return visible.map(({ key, label, from, to }, index) => {
     const count = files.filter(file => file[key] === 'VERIFIED').length
     const failed = files.find(file => file[key] === 'FAILED')
     const checked = e.observations?.[key] ?? e.milestones[to]
@@ -49,12 +56,13 @@ export function motionScenes(e: TaskExecution): Scene[] {
   if (m.T2 || m.T3 || batches.length || e.phase === 'ORGANIZING') add('handoff')
   for (const batch of batches) scenes.push({ key: batch.key, operation: batch.operation, batch })
   if (m.T4) add('final')
-  const [mount, strm, emby] = deliveryProgress(e)
-  if (mount.started) add('mount', 'mount')
+  const progress = deliveryProgress(e)
+  const started = (key: Lane) => progress.some(item => item.key === key && item.started)
+  if (started('mount')) add('mount', 'mount')
   if (m.T6) add('generate', 'strm')
-  if (strm.started) add('strm', 'strm')
-  if (emby.started) add('emby', 'emby')
-  if (m.T8 && ![mount, strm, emby].some(item => item.failed)) add('complete', 'emby')
+  if (started('strm')) add('strm', 'strm')
+  if (started('emby')) add('emby', 'emby')
+  if (m.T8 && !progress.some(item => item.failed)) add('complete', 'emby')
   return scenes
 }
 

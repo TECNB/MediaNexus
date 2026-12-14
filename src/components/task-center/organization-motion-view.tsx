@@ -185,6 +185,7 @@ export function OrganizationMotion({ execution: e, target, detail, entering }: E
           className={at >= 0 && at < index ? 'passed' : ''}>{['排除', '改文件名', '改目录名', '移入', '清理', '入库'][i]}</button>
       })}</div>
       {progress.some(item => item.started) && <div className="lanes">{['mount', 'generate', 'strm', 'emby'].map((op, i) => {
+        if (op === 'mount' && !progress.some(item => item.key === 'mount')) return null
         const at = scenes.findIndex(item => item.operation === op)
         return <button type="button" key={op} disabled={at < 0} aria-pressed={scene.operation === op} onClick={() => seek(at)}>{['挂载', '生成 STRM', '核验指针', 'Emby'][i]}</button>
       })}</div>}
