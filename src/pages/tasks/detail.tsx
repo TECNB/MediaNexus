@@ -142,7 +142,10 @@ function TaskDetail({ normalizedTaskType, taskId }: { normalizedTaskType: string
   const navigate = useNavigate()
   const location = useLocation()
   // TaskDetail 按任务标识重新挂载，只在进入时定位，轮询不打断日志阅读。
-  useLayoutEffect(() => window.scrollTo(0, 0), [])
+  useLayoutEffect(() => {
+    // 部分浏览器的 scrollTo 返回 Promise，不能作为 React 清理函数。
+    window.scrollTo(0, 0)
+  }, [])
   const [isPageVisible, setIsPageVisible] = useState(
     () => document.visibilityState === 'visible',
   )
