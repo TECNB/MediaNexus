@@ -20,13 +20,13 @@ import { POLL_SECONDS, pollPending } from './subtitle-poll'
 import { BatchDelete, TargetedDialog } from './batch-dialogs'
 import { SubtitleDialog, type Action } from './subtitle-dialog'
 
-type Props = { work: Work; cover: ReactNode; canEdit: boolean }
+type Props = { initialSeason?: string; work: Work; cover: ReactNode; canEdit: boolean }
 const tabs = ['外挂字幕', '内封字幕', '操作记录']
 const command = 'rounded-lg px-2 py-1.5 text-xs font-medium hover:bg-slate-100 disabled:opacity-50'
 
-export function SubtitleDetails({ work, cover, canEdit }: Props) {
+export function SubtitleDetails({ work, cover, canEdit, initialSeason = '' }: Props) {
   const [items, setItems] = useState<Video[]>([])
-  const [choice, setChoice] = useState('')
+  const [choice, setChoice] = useState(initialSeason)
   const [tab, setTab] = useState(0)
   const [missingOnly, setMissingOnly] = useState(false)
   const [action, setAction] = useState<

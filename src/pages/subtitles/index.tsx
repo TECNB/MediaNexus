@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom'
 import { Film, Search } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
@@ -44,8 +45,14 @@ function Cover({ work, large = false }: { work: Work; large?: boolean }) {
 }
 
 export function SubtitleManagePage() {
-  const [type, setType] = useState('all')
-  const [query, setQuery] = useState('')
+  const { search } = useLocation()
+  return <SubtitleLibrary key={search} params={new URLSearchParams(search)} />
+}
+
+function SubtitleLibrary({ params }: { params: URLSearchParams }) {
+  const [type, setType] = useState(params.get('type') || 'all')
+  const [query, setQuery] = useState(params.get('q') || '')
+  const [workId, setWorkId] = useState(params.get('work') || undefined)
   const [page, setPage] = useState(1)
   const [retry, setRetry] = useState(0)
   const [data, setData] = useState<LibraryPage>()
@@ -61,7 +68,7 @@ export function SubtitleManagePage() {
     const timer = window.setTimeout(
       async () => {
         try {
-          const next = await libraryPage(type, query.trim(), page, controller.signal)
+          const next = await libraryPage(type, query.trim(), page, controller.signal, workId)
           if (controller.signal.aborted) return
           setData(next)
           setSelected((id) => (next.items.some((w) => w.id === id) ? id : (next.items[0]?.id ?? '')))
@@ -81,7 +88,7 @@ export function SubtitleManagePage() {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [type, query, page, retry])
+  }, [type, query, page, retry, workId])
 
   useEffect(() => {
     const box = list.current
@@ -121,6 +128,7 @@ export function SubtitleManagePage() {
                 key={value}
                 aria-pressed={type === value}
                 onClick={() => {
+                  setWorkId(undefined)
                   setType(value)
                   setPage(1)
                 }}
@@ -144,6 +152,7 @@ export function SubtitleManagePage() {
               value={query}
               className="min-w-0 flex-1 bg-transparent text-sm outline-none"
               onChange={(e) => {
+                setWorkId(undefined)
                 setQuery(e.target.value)
                 setPage(1)
               }}
@@ -216,6 +225,7 @@ export function SubtitleManagePage() {
           <div className={cn('min-w-0', busy && 'hidden')}>
             <SubtitleDetails
               key={work.id}
+              initialSeason={work.id === workId ? params.get('season') ?? '' : ''}
               work={work}
               canEdit={data.canEdit}
               cover={<Cover work={work} large />}
@@ -231,7 +241,7 @@ export function SubtitleManagePage() {
             ) : (
               !busy &&
               query && (
-                <Button variant="outline" onClick={() => setQuery('')}>
+                <Button variant="outline" onClick={() => { setWorkId(undefined); setQuery('') }}>
                   清空搜索
                 </Button>
               )

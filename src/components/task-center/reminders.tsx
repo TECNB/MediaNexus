@@ -17,6 +17,7 @@ const issues: Record<string, string> = {
 }
 
 function reason(item: Reminder) {
+  if (item.task_type === 'SUBTITLE') return '字幕待处理 · ' + item.message
   if (item.task_type === 'QUARK') return 'Quark · ' + (issues[item.status] ?? '入库异常')
   if (waiting(item)) return decisions[item.stage.toLowerCase()] ?? '待确认'
   if (item.stage === 'review') return '整理结果待核查'
@@ -31,11 +32,11 @@ export function ReminderRows({ items }: { items: Reminder[] }) {
   const now = Date.now()
   return <>{items.map(item => {
     const season = item.task_type === 'QUARK' ? null : item.season
-    const time = item.updated_at ?? item.created_at
+    const time = item.updated_at ?? item.created_at ?? null
     return (
       <div key={item.key} className="flex items-center gap-1 border-b border-slate-100 pr-2 hover:bg-slate-50">
         <Link to={item.detail_path} className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left focus-visible:bg-slate-100">
-          {item.task_type === 'QUARK'
+          {item.task_type === 'QUARK' || item.task_type === 'SUBTITLE'
             ? <span className="grid h-[49px] w-[34px] shrink-0 place-items-center rounded-md bg-slate-100 text-slate-400"><Film size={16} aria-label="暂无封面" /></span>
             : <Poster compact item={item} />}
           <span className="min-w-0 flex-1">

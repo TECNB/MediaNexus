@@ -10,9 +10,9 @@ function unwrap<T>({ data }: { data: { code: number; message: string; data: T | 
   return data.data
 }
 
-export async function libraryPage(type: string, query: string, page: number, signal: AbortSignal) {
+export async function libraryPage(type: string, query: string, page: number, signal: AbortSignal, workId?: string) {
   return unwrap<LibraryPage>(
-    await javaApiClient.get(root, { params: { type, query, page }, signal }),
+    await javaApiClient.get(root, { params: { type, query, page, workId }, signal }),
   )
 }
 export async function poster(work: Work, signal: AbortSignal) {

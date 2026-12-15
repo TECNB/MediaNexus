@@ -2,7 +2,7 @@ import { createContext, useCallback, useEffect, useRef, useState } from 'react'
 import { loadReminders, markRemindersRead, type Reminder, type ReminderPage, type Source } from '@/lib/api/task-reminders'
 
 export function waiting(item: Reminder) {
-  return item.task_type !== 'QUARK' && item.display.state === 'WAITING'
+  return item.task_type !== 'QUARK' && item.task_type !== 'SUBTITLE' && item.display.state === 'WAITING'
 }
 
 export function preview(items: Reminder[]) {

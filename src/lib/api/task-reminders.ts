@@ -4,7 +4,16 @@ import type { OpenListTaskCenterItem } from '@/types/task-center'
 import type { QuarkTaskCenterItem } from '@/types/quark-task-center'
 
 export type Source = 'magnet' | 'quark'
-type Task = OpenListTaskCenterItem | QuarkTaskCenterItem
+type SubtitleNotice = {
+  task_type: 'SUBTITLE'
+  title: string
+  season: number | null
+  message: string
+  detail_path: string
+  updated_at: string
+  created_at?: string
+}
+type Task = OpenListTaskCenterItem | QuarkTaskCenterItem | SubtitleNotice
 export type Reminder = Task & { key: string; read: boolean }
 type Page = {
   items: { task: Task; key: string; read: boolean }[]
