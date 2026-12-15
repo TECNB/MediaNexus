@@ -9,6 +9,7 @@ import { TaskProgress } from './task-progress'
 import { TaskLogPanel, type TaskLogPanelProps } from '@/components/operation-log/task-log-panel'
 import { aggregateTaskLogs, sanitizeLogText } from '@/lib/task-log'
 import { presentation, sourceLabel as source } from './task-display'
+import { useElapsedNow } from '@/lib/use-elapsed-time'
 import { cn } from '@/lib/utils'
 import type { OpenListTaskCenterDetail as Detail, OpenListTaskCenterLog, TaskDecision, TaskExecution } from '@/types/task-center'
 import { Badge, Checks, Files, type CheckKey, type EvidenceTarget } from './task-evidence'
@@ -112,6 +113,19 @@ function Decisions({ detail, busy, decide }: DecisionProps) {
       {!!missing.length && <p>缺少第 {missing.join('、')} 集</p>}
     </div>}
     {busy && <p role="status" className="text-xs">正在处理…</p>}
+  </div>
+}
+
+function TaskRuntime({ detail }: { detail: Detail }) {
+  const start = detail.created_at ? Date.parse(detail.created_at) : NaN
+  const now = useElapsedNow(detail.is_active && Number.isFinite(start))
+  const runtime = detail.is_active
+    ? Math.floor(Math.max(0, now - start) / 1000) * 1000
+    : detail.finished_at ? Date.parse(detail.finished_at) - start : null
+
+  return <div className="hidden border-l border-slate-200 pl-4 sm:block">
+    <span className="flex items-center gap-1 text-xs text-slate-600"><Clock3 className="h-4 w-4" />{detail.is_active ? '已用时' : '总用时'}</span>
+    <b className="text-lg tabular-nums">{duration(runtime)}</b>
   </div>
 }
 
@@ -220,8 +234,6 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
   const attemptLabel = number ? `第 ${number} 次尝试` : '任务来源'
   const title = workTitle(sanitizeLogText(detail.title), execution?.season)
   const poster = execution?.poster_url
-  const total = detail.created_at && detail.finished_at ? Date.parse(detail.finished_at) - Date.parse(detail.created_at) : null
-  const runtime = detail.is_active && detail.created_at ? Date.now() - Date.parse(detail.created_at) : total
   const view = (destination: EvidenceTarget) => {
     entering.current = false
     tabChosen.current = true
@@ -264,7 +276,7 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
           <p className="text-xs leading-5 text-slate-600">{[products[detail.product_type], source(detail.source_type), detail.quality_tag, ...detail.resolution_tags].filter(Boolean).map(item => sanitizeLogText(item!)).join(' · ')}</p>
           <div aria-live="polite" className="flex flex-wrap items-center gap-2 text-xs sm:text-sm"><Badge tone={tone} text={status} /><b>{sanitizeLogText(headline || '')}</b></div>
         </div>
-        <div className="hidden border-l border-slate-200 pl-4 sm:block"><span className="flex items-center gap-1 text-xs text-slate-600"><Clock3 className="h-4 w-4" />{detail.is_active ? '已用时' : '总用时'}</span><b className="text-lg">{duration(runtime)}</b></div>
+        <TaskRuntime key={detail.id} detail={detail} />
       </div>
       <Progress detail={detail} tone={tone} />
       {detail.source_type === 'LTX' && <small>阶段耗时来自原轮次记录，单项续接不改写归档。缺少的阶段标为未知。</small>}
