@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom'
 import { Captions, ChevronRight, LoaderCircle } from 'lucide-react'
 import { javaApiClient } from '@/lib/java-api'
 import type { OpenListTaskCenterDetail } from '@/types/task-center'
+import { duration } from './execution-format'
 import { ReminderContext } from './use-reminders'
 
-type Progress = { state: 'WAITING' | 'RUNNING' | 'DONE' | 'MANUAL'; message: string; path: string }
+type Progress = { state: 'WAITING' | 'RUNNING' | 'DONE' | 'MANUAL'; message: string; path: string; updated_at?: string | null }
 
 export function SubtitleFollowup({ detail }: { detail: OpenListTaskCenterDetail }) {
   const { task_type: kind, id } = detail
@@ -46,6 +47,8 @@ export function SubtitleFollowup({ detail }: { detail: OpenListTaskCenterDetail 
   if (failed) return <button className="mt-3 text-sm text-amber-800" onClick={() => setRetry(n => n + 1)}>字幕进度读取失败，点击重试</button>
   if (!progress) return null
   const pending = progress.state === 'WAITING' || progress.state === 'RUNNING'
+  const sinceDelivery = detail.finished_at && progress.updated_at
+    ? Date.parse(progress.updated_at) - Date.parse(detail.finished_at) : NaN
   const manual = progress.state === 'MANUAL'
   return (
     <div role="status" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
@@ -54,6 +57,10 @@ export function SubtitleFollowup({ detail }: { detail: OpenListTaskCenterDetail 
         搜寻字幕
       </span>
       <span className={manual ? 'text-amber-800' : pending ? 'text-blue-700' : 'text-emerald-700'}>{progress.message}</span>
+      {progress.updated_at && <time className="text-xs tabular-nums text-slate-500" dateTime={progress.updated_at}>
+        {pending ? '最近更新' : manual ? '转人工' : '完成于'} {progress.updated_at.replace('T', ' ').slice(0, 19)}
+        {!pending && sinceDelivery >= 0 && ` · 入库后 ${duration(sinceDelivery)}`}
+      </time>}
       {!pending && <Link to={progress.path} className="ml-auto inline-flex items-center gap-1 font-medium text-blue-700">
         {manual ? '手动配对' : '字幕管理'}<ChevronRight size={15} />
       </Link>}

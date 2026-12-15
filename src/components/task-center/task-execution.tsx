@@ -301,7 +301,7 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
       {choosing && execution && <button type="button" className="mt-1 min-h-11 text-xs font-semibold text-blue-700" onClick={() => view(focusTarget(execution))}>{isCheck(focusTarget(execution)) ? '查看核验依据' : '查看文件明细'} ›</button>}
       {notice}
       {execution && <DeliveryMeters execution={execution} open={view} />}
-      {detail.status === 'SUCCEEDED' && detail.task_type !== 'ADULT' && detail.release_title && (
+      {detail.status === 'SUCCEEDED' && detail.task_type !== 'ADULT' && (
         <SubtitleFollowup key={detail.task_type + detail.id} detail={detail} />
       )}
     </section>
