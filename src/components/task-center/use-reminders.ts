@@ -7,7 +7,8 @@ export function waiting(item: Reminder) {
 
 export function preview(items: Reminder[]) {
   const time = (item: Reminder) => Date.parse(item.updated_at ?? item.created_at ?? '') || 0
-  return items.slice().sort((a, b) => Number(a.read) - Number(b.read) || Number(waiting(b)) - Number(waiting(a)) || time(b) - time(a)).slice(0, 5)
+  const actionable = (item: Reminder) => item.task_type === 'SUBTITLE' || waiting(item)
+  return items.slice().sort((a, b) => Number(a.read) - Number(b.read) || Number(actionable(b)) - Number(actionable(a)) || time(b) - time(a)).slice(0, 5)
 }
 
 export function useReminderFeed() {

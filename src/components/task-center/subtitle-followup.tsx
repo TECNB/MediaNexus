@@ -18,6 +18,7 @@ export function SubtitleFollowup({ detail }: { detail: OpenListTaskCenterDetail 
     const controller = new AbortController()
     let timer: number | undefined
     let wasPending = false
+    let emptyReads = 0
     async function load() {
       try {
         const { data } = await javaApiClient.get<{ code: number; data: Progress | null }>(
@@ -28,7 +29,9 @@ export function SubtitleFollowup({ detail }: { detail: OpenListTaskCenterDetail 
         if (data.code !== 200) throw new Error()
         setProgress(data.data)
         setFailed(false)
-        if (data.data?.state === 'WAITING' || data.data?.state === 'RUNNING') {
+        if (!data.data && emptyReads++ < 2) {
+          timer = window.setTimeout(load, 4000)
+        } else if (data.data?.state === 'WAITING' || data.data?.state === 'RUNNING') {
           wasPending = true
           timer = window.setTimeout(load, 4000)
         } else if (wasPending && data.data?.state === 'MANUAL') refresh()
