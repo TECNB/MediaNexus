@@ -14,6 +14,8 @@ type Props = {
   anime?: boolean
   items: ProwlarrRelease[]
   comparison?: ReleaseComparison | null
+  folded?: boolean
+  onSummary?: (message: string) => void
   onUpdate?: (data: ProwlarrReleaseSearchData) => void
   title: string
   original: string | null
@@ -107,7 +109,7 @@ function price(row: Summary) {
   return row.release.evidence?.total_bytes != null ? formatSizeBytes(row.size) : formatReleaseSize(row.release)
 }
 
-export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, title, original, aliases, season, busy, disabled, replacement, onSubmit, error, retry, retryEpisodes }: Props) {
+export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSummary, folded, title, original, aliases, season, busy, disabled, replacement, onSubmit, error, retry, retryEpisodes }: Props) {
   const { user } = useAuth()
   const target = tmdb && season && !retry ? { tmdb, season, title, original, category: anime ? 'ANIME' as const : 'TV' as const } : undefined
   const query = useSeasonStock(target)
@@ -130,7 +132,7 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, title,
     onSubmit(row.release, row.matches, parts ?? (row.selectable ? [{ release: row.release, selection: row.selection }] : undefined))
   }
   const groups = [rows.filter(row => !row.partial), rows.filter(row => row.ready), rows.filter(row => row.partial)]
-  const visible = rankReleases(groups[filter], sort)
+  const visible = folded ? [] : rankReleases(groups[filter], sort)
   const list = useRef<HTMLDivElement>(null)
   const anchor = useRef<{ ref: string; offset: number }>()
   const locating = useRef(false)
@@ -138,6 +140,7 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, title,
   const best = comparison?.recommended_ref
   const seasonSize = rows.find(row => row.expected)?.expected ?? 0
   function savePosition() {
+    if (folded) return
     const box = list.current
     if (!box || !onUpdate) return
     const card = Array.from(box.querySelectorAll('article')).find(el => el.offsetTop + el.offsetHeight > box.scrollTop)
@@ -156,6 +159,7 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, title,
     savePosition()
   }
   useLayoutEffect(() => {
+    if (folded) return
     if (locating.current) { locate(); return }
     const box = list.current
     const saved = anchor.current
@@ -183,7 +187,7 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, title,
 
   return <div className="release-picker">
     {target && <StockPanel query={query} />}
-    {onUpdate && <ReleaseComparisonProgress comparison={comparison} items={items} ready={groups[1].length}
+    {onUpdate && <ReleaseComparisonProgress comparison={comparison} items={items} ready={groups[1].length} onSummary={onSummary}
       locate={rows.some(row => row.release.download_ref === best) ? locate : undefined} disabled={busy} onUpdate={onUpdate} />}
     {retryEpisodes && <p className="sub">重新选择覆盖第 {retryEpisodes} 集的资源，仅重试这些集号。</p>}
     <div className="line filters">

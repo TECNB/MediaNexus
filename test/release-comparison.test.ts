@@ -162,3 +162,30 @@ test('整季一次提交，组合一次发送每包最终文件与确认信息',
     assert.deepEqual(calls[1].data.packages.map((p: { selection: unknown }) => p.selection), parts.map(p => p.selection))
   } finally { await server.close() }
 })
+
+test('匹配卡片区分搜索、收起核验和完成，首批候选无需等待全部核验', async () => {
+  const server = await createServer({ cacheDir: `${process.env.PI_SCRATCH_DIR}/card-vite-test`, server: { middlewareMode: true }, appType: 'custom' })
+  try {
+    const { MediaCard } = await server.ssrLoadModule('/src/components/resources/media-card.tsx')
+    const { comparisonSummary } = await server.ssrLoadModule('/src/components/resources/release-summary.ts')
+    const { firstReleaseBatch } = await server.ssrLoadModule('/src/lib/api/resources.ts')
+    const comparison = { id: 'example', checked: 12, pending: 47, status: 'RUNNING' }
+    const snapshot = { items: [{ title: '异人之下' }], comparison }
+    assert.equal(await firstReleaseBatch(Promise.resolve(snapshot), new AbortController().signal), snapshot)
+    const render = (props: object) => renderToStaticMarkup(React.createElement(MediaCard, {
+      item: { title: '异人之下', tvdb_id: 1, year: 2023 }, qualityTags: ['2160p'],
+      seasonOptions: [1], selectedSeasonNumber: 1, seasonStatus: 'success',
+      addStatus: 'loading', onStopMatch: () => {}, ...props,
+    }))
+    const searching = render({ matchLabel: '匹配中…', addMessage: '正在搜索资源…（已用时 3 秒）' })
+    assert.match(searching, /匹配中…/)
+    assert.match(searching, /已用时 3 秒/)
+    assert.match(searching, /停止匹配 异人之下/)
+    assert.doesNotMatch(searching, /排队|入库中/)
+    const folded = render({ matchLabel: '查看进度', onShowMatch: () => {}, addMessage: comparisonSummary(comparison, 3, null) })
+    assert.match(folded, /已处理 12 \/ 59 条 · 可入库 3 条/)
+    assert.match(folded, /<button(?![^>]*disabled="")[^>]*>查看进度/)
+    assert.equal(comparisonSummary({ ...comparison, status: 'COMPLETE', pending: 0 }, 5, null), '核验完成 · 可入库 5 条')
+    assert.equal(comparisonSummary(comparison, 3, '进度读取失败'), '进度读取失败')
+  } finally { await server.close() }
+})

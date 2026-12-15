@@ -115,6 +115,7 @@ type AutoReleaseConfirmation = {
   qualityTag: OpenListQualityTag
   seasonNumber: number | null
   comparison?: ReleaseComparison | null
+  progressMessage?: string
   aliases: string[]
   releases: ProwlarrRelease[]
   checkingPresence: boolean
@@ -434,10 +435,34 @@ export function ResourceSearchPage() {
     item: null,
     message: null,
   })
-  const [autoReleaseConfirmation, setAutoReleaseConfirmation] =
-    useState<AutoReleaseConfirmation | null>(null)
+  const [matchesByKey, setMatchesByKey] = useState<Record<string, AutoReleaseConfirmation>>({})
+  const [openMatchKey, setOpenMatchKey] = useState<string | null>(null)
+  const autoReleaseConfirmation = openMatchKey ? matchesByKey[openMatchKey] : null
+
+  function updateMatch(key: string, change: (match: AutoReleaseConfirmation) => AutoReleaseConfirmation) {
+    setMatchesByKey(previous => {
+      const match = previous[key]
+      if (!match) return previous
+      const next = change(match)
+      return next === match ? previous : { ...previous, [key]: next }
+    })
+  }
+
+  function removeMatch(key: string) {
+    recommendationControllersRef.current.get(key)?.abort()
+    recommendationControllersRef.current.delete(key)
+    activeMediaIngestKeysRef.current.delete(key)
+    setOpenMatchKey(current => current === key ? null : current)
+    setMatchesByKey(previous => {
+      if (!previous[key]) return previous
+      const next = { ...previous }
+      delete next[key]
+      return next
+    })
+  }
+
   const [toastMessage, setToastMessage] = useState<string | null>(null)
-  const isAutoReleaseConfirmationOpen = autoReleaseConfirmation !== null
+  const isAutoReleaseConfirmationOpen = !!autoReleaseConfirmation
   const latestRequestIdRef = useRef(0)
   const recentIngestRequestIdRef = useRef(0)
   const historyRestoredContextRef = useRef<string | null>(null)
@@ -463,7 +488,8 @@ export function ResourceSearchPage() {
     setSeriesSeasonSelections({})
     setSeriesSeasonOptions({})
     setSeriesSeasonLoadStates({})
-    setAutoReleaseConfirmation(null)
+    setMatchesByKey({})
+    setOpenMatchKey(null)
   }, [])
 
   const loadRecentIngestSummary = useCallback(() => {
@@ -686,7 +712,8 @@ export function ResourceSearchPage() {
     setSeriesSeasonSelections({})
     setSeriesSeasonOptions({})
     setSeriesSeasonLoadStates({})
-    setAutoReleaseConfirmation(null)
+    setMatchesByKey({})
+    setOpenMatchKey(null)
     setSearchState({
       status: 'loading',
       items: [],
@@ -849,10 +876,7 @@ export function ResourceSearchPage() {
     seasonNumber: number,
   ) {
     const itemKey = getMediaIngestKey(item)
-    recommendationControllersRef.current.get(itemKey)?.abort()
-    recommendationControllersRef.current.delete(itemKey)
-    activeMediaIngestKeysRef.current.delete(itemKey)
-    setAutoReleaseConfirmation(current => current?.itemKey === itemKey ? null : current)
+    removeMatch(itemKey)
     setMediaIngestStates(current => { const next = { ...current }; delete next[itemKey]; return next })
     setSeriesSeasonSelections((currentSelections) => ({
       ...currentSelections,
@@ -916,18 +940,7 @@ export function ResourceSearchPage() {
     const seriesItem = isSeriesSearchItem(item) ? item : null
     const taskProductType =
       mediaType === 'series' && category === 'anime' ? 'ANIME' : 'SERIES'
-    for (const [key, previous] of recommendationControllersRef.current) {
-      previous.abort()
-      activeMediaIngestKeysRef.current.delete(key)
-      setMediaIngestStates(states => {
-        if (states[key]?.status !== 'loading') return states
-        const next = { ...states }
-        delete next[key]
-        return next
-      })
-    }
-    recommendationControllersRef.current.clear()
-    setAutoReleaseConfirmation(null)
+    if (refresh) removeMatch(itemKey)
     activeMediaIngestKeysRef.current.add(itemKey)
     const controller = new AbortController()
     recommendationControllersRef.current.set(itemKey, controller)
@@ -935,7 +948,7 @@ export function ResourceSearchPage() {
       ...currentStates,
       [itemKey]: {
         status: 'loading',
-        message: '正在匹配磁力发布资源…',
+        message: '正在搜索资源…',
         startedAt: Date.now(),
       },
     }))
@@ -988,7 +1001,7 @@ export function ResourceSearchPage() {
             message: '请确认自动匹配的发布资源。',
           },
         }))
-        setAutoReleaseConfirmation({
+        const match: AutoReleaseConfirmation = {
           item,
           itemKey,
           mediaType,
@@ -1001,10 +1014,13 @@ export function ResourceSearchPage() {
           libraryPresence: null,
           checkingPresence: true,
           isSubmitting: false,
-        })
+        }
+        setMatchesByKey(current => ({ ...current, [itemKey]: match }))
+        // 同页多个首批结果可能同时返回，保留用户正在操作的弹窗。
+        setOpenMatchKey(current => current ?? itemKey)
         void presenceRequest.then(libraryPresence => {
           if (controller.signal.aborted) return
-          setAutoReleaseConfirmation(current => current?.comparison?.id === comparison?.id && current
+          updateMatch(itemKey, current => current.comparison?.id === comparison?.id
             ? { ...current, libraryPresence, checkingPresence: false } : current)
         })
       })
@@ -1013,11 +1029,11 @@ export function ResourceSearchPage() {
           return
         }
 
-        activeMediaIngestKeysRef.current.delete(itemKey)
+        removeMatch(itemKey)
         const message =
           error instanceof Error && error.message.trim()
             ? error.message.trim()
-            : '入库任务创建失败，请稍后重试。'
+            : '资源搜索失败，请稍后重试。'
 
         setMediaIngestStates((currentStates) => ({
           ...currentStates,
@@ -1030,20 +1046,16 @@ export function ResourceSearchPage() {
       })
   }
 
-  function handleCancelAutoReleaseConfirmation() {
-    if (!autoReleaseConfirmation || autoReleaseConfirmation.isSubmitting) {
-      return
-    }
-
-    const itemKey = autoReleaseConfirmation.itemKey
-    recommendationControllersRef.current.get(itemKey)?.abort()
-    activeMediaIngestKeysRef.current.delete(itemKey)
-    setMediaIngestStates((currentStates) => {
-      const nextStates = { ...currentStates }
-      delete nextStates[itemKey]
-      return nextStates
-    })
-    setAutoReleaseConfirmation(null)
+  function stopMatch(itemKey: string) {
+    const match = matchesByKey[itemKey]
+    if (match?.isSubmitting) return
+    const running = !match || match.comparison?.status === 'RUNNING'
+    if (running && !window.confirm('停止本次匹配？已找到的候选将被清除。')) return
+    removeMatch(itemKey)
+    setMediaIngestStates(current => ({
+      ...current,
+      [itemKey]: { status: 'idle', message: running ? '匹配已停止，未创建入库任务。' : null },
+    }))
   }
 
   function handleRefreshAutoReleaseRecommendation() {
@@ -1089,7 +1101,7 @@ export function ResourceSearchPage() {
             task_product_type: selection.taskProductType ?? 'SERIES',
           })
 
-    setAutoReleaseConfirmation({ ...selection, submitError: undefined, isSubmitting: true })
+    updateMatch(selection.itemKey, current => ({ ...current, submitError: undefined, isSubmitting: true }))
     setMediaIngestStates((currentStates) => ({
       ...currentStates,
       [selection.itemKey]: {
@@ -1102,7 +1114,7 @@ export function ResourceSearchPage() {
     void request
       .then((task) => {
         if (owner?.signal.aborted) return
-        owner?.abort()
+        removeMatch(selection.itemKey)
         const message = '入库任务已创建'
 
         setMediaIngestStates((currentStates) => ({
@@ -1112,7 +1124,6 @@ export function ResourceSearchPage() {
             message,
           },
         }))
-        setAutoReleaseConfirmation(null)
         setToastMessage(message)
         loadRecentIngestSummary()
         navigate(parts && parts.length > 1 ? '/tasks' : getTaskRoute(selection.mediaType, task.id))
@@ -1131,8 +1142,9 @@ export function ResourceSearchPage() {
             message,
           },
         }))
-        setAutoReleaseConfirmation(current => current?.itemKey === selection.itemKey
-          ? { ...current, isSubmitting: false, submitError: { ref: release.download_ref, message } } : current)
+        updateMatch(selection.itemKey, current => ({
+          ...current, isSubmitting: false, submitError: { ref: release.download_ref, message },
+        }))
       })
   }
 
@@ -1347,25 +1359,26 @@ export function ResourceSearchPage() {
     )
   }
 
-  function renderAutoReleaseConfirmation() {
-    if (!autoReleaseConfirmation) {
-      return null
-    }
-
-    const selection = autoReleaseConfirmation
+  function renderAutoReleaseConfirmation(selection: AutoReleaseConfirmation) {
+    const visible = openMatchKey === selection.itemKey
     const expected = selection.releases.find(item => item.evidence?.inventory?.expected)?.evidence?.inventory?.expected
     return (
-      <div className="fixed inset-0 z-40 flex items-center justify-center overflow-hidden bg-slate-950/40 px-3 py-3 backdrop-blur-sm sm:px-4 sm:py-8">
+      <div key={selection.itemKey} className={visible
+        ? 'fixed inset-0 z-40 flex items-center justify-center overflow-hidden bg-slate-950/40 px-3 py-3 backdrop-blur-sm sm:px-4 sm:py-8'
+        : 'hidden'}>
         <div role="dialog" aria-modal="true" aria-label="资源选择"
           className="max-h-[calc(100dvh-1.5rem)] w-full max-w-[856px] overflow-y-auto overscroll-contain rounded-2xl bg-card p-3 shadow-2xl sm:max-h-[calc(100dvh-4rem)] sm:p-[18px]">
           <div className="release-picker">
-            <header className="line">
+            <header className="line flex-wrap">
               <div><h1>{selection.item.title} <small>{selection.item.year}</small></h1>
                 <div className="sub">{selection.seasonNumber == null ? '电影 · ' : <>第 {selection.seasonNumber} 季 · {expected && <>共 {expected} 集 · </>}</>}目标 {selection.qualityTag}</div>
               </div>
               <div className="row shrink-0">
                 <button className="sub" disabled={selection.isSubmitting} onClick={handleRefreshAutoReleaseRecommendation}><RefreshCw className="inline-block" /> 刷新</button>
-                <button className="sub" disabled={selection.isSubmitting} onClick={handleCancelAutoReleaseConfirmation}>关闭</button>
+                <button className="sub" disabled={selection.isSubmitting} onClick={() => stopMatch(selection.itemKey)}>
+                  {selection.comparison?.status === 'RUNNING' ? '停止匹配' : '关闭'}
+                </button>
+                <button className="sub" disabled={selection.isSubmitting} onClick={() => setOpenMatchKey(null)}>收起</button>
               </div>
             </header>
           </div>
@@ -1386,8 +1399,11 @@ export function ResourceSearchPage() {
 
           <ReleasePicker tmdb={selection.item.tmdb_id} anime={selection.taskProductType === 'ANIME'} key={selection.comparison?.id ?? selection.itemKey} items={selection.releases} aliases={selection.aliases}
             title={selection.item.title} original={selection.item.original_title} season={selection.seasonNumber}
-            comparison={selection.comparison} onUpdate={data => setAutoReleaseConfirmation(current => {
-              if (!current || current.comparison?.id !== data.comparison?.id) return current
+            comparison={selection.comparison} folded={!visible}
+            onSummary={progressMessage => updateMatch(selection.itemKey, current =>
+              current.comparison?.id === selection.comparison?.id ? { ...current, progressMessage } : current)}
+            onUpdate={data => updateMatch(selection.itemKey, current => {
+              if (current.comparison?.id !== data.comparison?.id) return current
               return { ...current, releases: data.items, comparison: data.comparison }
             })}
             busy={selection.isSubmitting} error={selection.submitError} replacement={selection.libraryPresence?.exists}
@@ -1434,6 +1450,9 @@ export function ResourceSearchPage() {
             {searchState.items.map((item) => {
               const itemKey = getMediaIngestKey(item)
               const ingestState = mediaIngestStates[itemKey]
+              const match = matchesByKey[itemKey]
+              const searching = !match && ingestState?.status === 'loading' && !!ingestState.startedAt
+              const running = match?.comparison?.status === 'RUNNING'
               const ingestMessage = formatElapsedMessage(
                 ingestState?.message,
                 ingestState?.startedAt,
@@ -1457,8 +1476,12 @@ export function ResourceSearchPage() {
                       : undefined
                   }
                   taskProductType={category === 'anime' ? 'ANIME' : 'SERIES'}
-                  addStatus={ingestState?.status}
-                  addMessage={ingestMessage}
+                  addStatus={match ? 'loading' : ingestState?.status}
+                  addMessage={match && !match.isSubmitting ? match.progressMessage || ingestMessage : ingestMessage}
+                  matchLabel={searching ? '匹配中…' : match && !match.isSubmitting
+                    ? running ? '查看进度' : '查看结果' : undefined}
+                  onShowMatch={match && !match.isSubmitting ? () => setOpenMatchKey(itemKey) : undefined}
+                  onStopMatch={(searching || running) && !match?.isSubmitting ? () => stopMatch(itemKey) : undefined}
                   qualityTags={OPENLIST_QUALITY_TAGS}
                   selectedQualityTag={getSelectedQualityTag(item)}
                   seasonOptions={
@@ -1598,7 +1621,7 @@ export function ResourceSearchPage() {
         </div>
       ) : null}
 
-      {renderAutoReleaseConfirmation()}
+      {Object.values(matchesByKey).map(renderAutoReleaseConfirmation)}
     </PageContainer>
   )
 }

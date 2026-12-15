@@ -1,4 +1,4 @@
-import type { EpisodeMatches, ProwlarrRelease, ReleaseFile } from '@/types/resources'
+import type { ReleaseComparison, EpisodeMatches, ProwlarrRelease, ReleaseFile } from '@/types/resources'
 
 export const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -115,4 +115,13 @@ export function combineEpisodes(rows: ReturnType<typeof releaseSummary>[], choic
     return Object.keys(files).length ? [{ release, selection: { ...selection, files } }] : []
   })
   return { sources, missing, duplicates, unresolved, parts }
+}
+
+export function comparisonSummary(comparison: ReleaseComparison, available: number, error: string | null) {
+  if (error) return error
+  const total = comparison.checked + comparison.pending
+  if (comparison.status === 'BLOCKED' || comparison.status === 'PAUSED') return comparison.message
+  if (comparison.status === 'COMPLETE') return total ? `核验完成 · 可入库 ${available} 条` : '未找到相关资源'
+  if (!total) return '正在搜索资源…'
+  return `已处理 ${comparison.checked} / ${total} 条 · 可入库 ${available} 条`
 }

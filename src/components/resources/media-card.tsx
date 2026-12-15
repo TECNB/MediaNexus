@@ -25,6 +25,9 @@ type MediaCardProps = {
   quarkMediaType?: QuarkReleaseMediaType
   taskProductType?: 'SERIES' | 'ANIME'
   addStatus?: MediaCardAddStatus
+  matchLabel?: string
+  onShowMatch?: () => void
+  onStopMatch?: () => void
   addMessage?: string | null
   qualityTags?: OpenListQualityTag[]
   selectedQualityTag?: OpenListQualityTag
@@ -69,6 +72,9 @@ export function MediaCard({
   taskProductType,
   addStatus = 'idle',
   addMessage = null,
+  matchLabel,
+  onShowMatch,
+  onStopMatch,
   qualityTags = [],
   selectedQualityTag,
   seasonOptions = [],
@@ -288,22 +294,23 @@ export function MediaCard({
           >
             <Button
               type="button"
-              disabled={isIngestDisabled}
+              disabled={!onShowMatch && isIngestDisabled}
               onClick={() => {
+                if (onShowMatch) return onShowMatch()
                 if (activeQualityTag) {
                   onOpenListIngest?.(item, activeQualityTag, activeSeasonNumber)
                 }
               }}
               className="h-10 whitespace-nowrap rounded-xl bg-slate-950 px-4 text-xs font-semibold text-white shadow-none hover:bg-slate-800"
             >
-              {isAddLoading ? (
+              {matchLabel ?? (isAddLoading ? (
                 '入库中…'
               ) : (
                 <span className="inline-flex items-center gap-2">
                   <CloudUpload className="h-3.5 w-3.5" />
                   {ingestActionLabel}
                 </span>
-              )}
+              ))}
             </Button>
 
             {!isQuarkSource ? (
@@ -325,9 +332,11 @@ export function MediaCard({
           </div>
 
           {addMessage ? (
-            <p className={`text-xs font-medium ${addFeedbackTone}`}>
-              {addMessage}
-            </p>
+            <div className="flex items-center justify-between gap-2 text-xs font-medium">
+              <p className={addFeedbackTone}>{addMessage}</p>
+              {onStopMatch && <button type="button" className="shrink-0 text-slate-500 hover:text-rose-500"
+                aria-label={`停止匹配 ${item.title}`} onClick={onStopMatch}>停止</button>}
+            </div>
           ) : null}
         </div>
       </div>
