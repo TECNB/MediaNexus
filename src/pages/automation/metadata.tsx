@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, ChevronDown, Loader2, RefreshCw, Settings2 } from 'lucide-react'
 import { PageContainer } from '@/components/layout/page-container'
 import { Button } from '@/components/ui/button'
@@ -97,6 +97,7 @@ export function MetadataCompletionPage() {
   const [editing, setEditing] = useState<Settings>()
   const [filter, setFilter] = useState(3)
   const [source, setSource] = useState('')
+  const [newestFirst, setNewestFirst] = useState(true)
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState('')
   const [confirmed, setConfirmed] = useState('')
@@ -180,8 +181,19 @@ export function MetadataCompletionPage() {
 
   const blocked = busy || !!data?.running
   const rows = data?.report.items ?? []
-  const shown = rows.filter(r => inFilter(r, filter) && (!source || source === r.source)
-    && (r.name + ' ' + r.id + ' ' + (r.version ?? '') + ' ' + (r.code ?? '')).toLowerCase().includes(query.trim().toLowerCase()))
+  const shown = useMemo(() => {
+    const search = query.trim().toLowerCase()
+    return (data?.report.items ?? [])
+      .filter(r => inFilter(r, filter) && (!source || source === r.source)
+        && (r.name + ' ' + r.id + ' ' + (r.version ?? '') + ' ' + (r.code ?? '')).toLowerCase().includes(search))
+      .map(item => ({ item, time: Date.parse(item.created ?? '') }))
+      .sort((a, b) => {
+        if (Number.isNaN(a.time)) return Number.isNaN(b.time) ? 0 : 1
+        if (Number.isNaN(b.time)) return -1
+        return newestFirst ? b.time - a.time : a.time - b.time
+      })
+      .map(({ item }) => item)
+  }, [data?.report.items, filter, source, query, newestFirst])
   const progress = data?.progress
   const active = progress?.itemId ? rows.find(r => r.id === progress.itemId && r.source === progress.source) : null
   const pages = Math.max(1, Math.ceil(shown.length / 20))
@@ -248,6 +260,11 @@ export function MetadataCompletionPage() {
           <select className={field} aria-label="来源" value={source} onChange={e => { setSource(e.target.value); setPage(0) }}>
             <option value="">全部来源</option><option>JAVDB</option><option>Telegram</option></select>
           <select className={field} aria-label="状态" value={filter} onChange={e => choose(Number(e.target.value))}>{filters.map((label, i) => <option key={i} value={i}>{i ? label : '全部状态'}</option>)}</select>
+          <select className={field} aria-label="收录时间排序" value={newestFirst ? 'newest' : 'oldest'}
+            onChange={e => { setNewestFirst(e.target.value === 'newest'); setPage(0) }}>
+            <option value="newest">最新优先</option>
+            <option value="oldest">最早优先</option>
+          </select>
           <input className={field + ' grow'} type="search" value={query} placeholder="搜索影片或番号" onChange={e => { setQuery(e.target.value); setPage(0) }} />
         </div>
         {!shown.length && <p className="py-6 text-center text-sm text-slate-500">{data.report.checked ? '当前筛选下没有影片' : '首次检查后显示结果'}</p>}
