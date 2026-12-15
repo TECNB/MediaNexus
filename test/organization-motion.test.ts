@@ -126,3 +126,24 @@ test('普通入库跳过挂载，不显示挂载进度或虚构核验记录', ()
   assert.equal(motionScenes(e).at(-1).operation, 'complete')
   assert.doesNotMatch(render(e), /挂载/)
 })
+
+test('移入前实时核查覆盖上一批标题，过期观察不会保留到下一次轮询', () => {
+  const e = { ...fixture('REVIEW'), phase: 'ORGANIZING', milestones: { T2: 1, T3: 2 },
+    batches: [{ operation: 'vacate', key: 'vacate', registered: 1, confirmed: 2, sources: ['/old'], targets: ['/parked'] }],
+    verification: { operation: 'publish', label: '移入前核对源与目标', location: '目标目录及上级路径',
+      matched: 13, total: 13, forced: 18, rounds: 4, started: Date.now() - 23000, timeout_ms: 120000, error: '目录读取异常 · INTERNAL' } }
+  const html = render(e)
+  for (const text of ['移入前核对源与目标', '已强刷 18 次', '第 4 轮核验', '本轮已核对 13/13 个文件', '轮询上限 120 秒', '目录读取异常 · INTERNAL', '最近记录']) assert.ok(html.includes(text), text)
+  assert.doesNotMatch(html, /暂移空目录 · 清单已确认/)
+  const next = retainEvidence(e, { ...e, verification: null })
+  assert.doesNotMatch(render(next), /已强刷/)
+  assert.doesNotMatch(render({ ...e, phase: 'REVIEW' }), /已强刷/)
+})
+
+test('下载交接未形成文件清单时展示强刷进度，单次读取不显示虚构上限', () => {
+  const html = render({ ...fixture('REVIEW'), files: [], phase: 'ORGANIZING', milestones: { T2: 1 },
+    verification: { operation: 'handoff', label: '核对下载清单', location: '暂存目录', started: Date.now(),
+      rounds: 1, forced: 2, timeout_ms: null, error: null } })
+  assert.match(html, /已强刷 2 次/)
+  assert.doesNotMatch(html, /轮询上限|最近异常/)
+})

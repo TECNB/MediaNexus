@@ -223,6 +223,7 @@ export function TaskExecutionView({ detail, busy, decide, logProps, notice, chil
     : detail.status === 'PARTIAL_SUCCESS' ? '部分完成'
     : detail.status === 'INTERRUPTED' ? '执行中断'
     : failed && phase !== 'REVIEW' && phase !== 'STOPPED' ? '执行失败'
+    : phase === 'ORGANIZING' && execution?.verification ? execution.verification.label + ' · 已强刷 ' + execution.verification.forced + ' 次'
     : phase === 'ORGANIZING' && detail.display.step === 'DELIVER' ? '核对交付结果'
     : phase === 'EMBY' && hasDelivery ? `Emby 已收录 ${emby} / ${videos.length}`
     : phase ? phaseLabels[phase]?.split(' · ').pop() ?? '执行环节待核实'

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, Check, ChevronDown, ChevronRight, FileText, FileVideo, Folder, Pause, Play, RotateCcw, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
+import { RefreshCw, ArrowDown, Check, ChevronDown, ChevronRight, FileText, FileVideo, Folder, Pause, Play, RotateCcw, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
+import { useElapsedNow } from '@/lib/use-elapsed-time'
 import { sanitizeLogText } from '@/lib/task-log'
 import type { TaskExecution, TaskExecutionFile } from '@/types/task-center'
 import { episodeLabel } from './execution-format'
@@ -144,6 +145,26 @@ function usePlayback(scenes: Scene[], target?: Lane, entering?: boolean) {
   return { index, key, paused, pause, seek }
 }
 
+function LiveVerification({ check }: { check: NonNullable<TaskExecution['verification']> }) {
+  const now = useElapsedNow(true)
+  const seconds = Math.floor(Math.max(0, now - check.started) / 1000)
+  return <div className="my-3 rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2.5 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <strong className="flex items-center gap-2 text-blue-900" aria-live="polite">
+        <RefreshCw size={15} className="motion-safe:animate-spin" />{clean(check.label)}
+      </strong>
+      <span className="text-xs text-slate-600">已用 {seconds} 秒{check.timeout_ms != null && <> · 轮询上限 {Math.ceil(check.timeout_ms / 1000)} 秒</>}</span>
+    </div>
+    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs leading-5 text-slate-700">
+      {check.total > 0 && <span>本轮已核对 {check.matched}/{check.total} 个文件</span>}
+      {check.location && <span>正在读取{clean(check.location)}</span>}
+      {check.rounds > 0 && <span>第 {check.rounds} 轮核验</span>}
+      <span>已强刷 {check.forced} 次</span>
+    </div>
+    {check.error && <p className="mt-1 text-xs leading-5 text-amber-800">最近异常 · {clean(check.error)}</p>}
+  </div>
+}
+
 export function OrganizationMotion({ execution: e, target, detail, entering }: Execution & {
   entering?: boolean
   target?: Lane
@@ -168,6 +189,8 @@ export function OrganizationMotion({ execution: e, target, detail, entering }: E
   const section = (op: string) => ['publishFiles', 'supplement', 'gather', 'createTarget'].includes(op) ? 'publish'
     : op === 'vacate' ? 'directory' : ['cleanupEmpty', 'final'].includes(op) ? 'cleanup'
     : ['generate', 'strm', 'emby', 'complete'].includes(op) ? 'mount' : op
+  const live = e.phase === 'ORGANIZING' ? e.verification : null
+  const following = live && !paused && scene === current
   const latest = failed ? failed.label + '核验失败' : e.phase === 'REVIEW' || e.phase === 'STOPPED' ? '整理待核查'
     : e.phase === 'REJECTED' ? '已停止整理'
     : e.milestones.T8 ? '入库已确认'
@@ -181,7 +204,7 @@ export function OrganizationMotion({ execution: e, target, detail, entering }: E
     {scene && <section className="op">
       <div className="chapters">{sections.map((op, i) => {
         const at = scenes.findIndex(item => section(item.operation) === op)
-        return <button type="button" key={op} disabled={at < 0} onClick={() => seek(at)} aria-pressed={section(scene.operation) === op}
+        return <button type="button" key={op} disabled={at < 0 && !(following && section(live.operation) === op)} onClick={() => seek(at < 0 ? scenes.length - 1 : at)} aria-pressed={section(following ? live.operation : scene.operation) === op}
           className={at >= 0 && at < index ? 'passed' : ''}>{['排除', '改文件名', '改目录名', '移入', '清理', '入库'][i]}</button>
       })}</div>
       {progress.some(item => item.started) && <div className="lanes">{['mount', 'generate', 'strm', 'emby'].map((op, i) => {
@@ -189,9 +212,10 @@ export function OrganizationMotion({ execution: e, target, detail, entering }: E
         const at = scenes.findIndex(item => item.operation === op)
         return <button type="button" key={op} disabled={at < 0} aria-pressed={scene.operation === op} onClick={() => seek(at)}>{['挂载', '生成 STRM', '核验指针', 'Emby'][i]}</button>
       })}</div>}
-      <div className="opTitle"><strong aria-live="polite">{clean(latest)}</strong><span>{paused ? '展示已暂停' : scene !== current ? '历史动作' : '最新记录'}</span></div>
+      {live && <LiveVerification key={live.started} check={live} />}
+      {!live && <div className="opTitle"><strong aria-live="polite">{clean(latest)}</strong><span>{paused ? '展示已暂停' : scene !== current ? '历史动作' : '最新记录'}</span></div>}
       <div key={key} style={{ '--len': sceneDuration / 1000 } as React.CSSProperties}>
-        <p className="mb-2 text-xs text-slate-600">展示 · {title(scene)} {scene.batch && <> · 第 {batches.indexOf(scene.batch) + 1} 批 · {Math.max(scene.batch.sources.length, scene.batch.targets.length)} 项 · {batchState(scene.batch)}</>}</p>
+        <p className="mb-2 text-xs text-slate-600">{live ? paused ? '回放已暂停' : scene === current ? '最近记录' : '历史动作' : '展示'} · {title(scene)} {scene.batch && <> · 第 {batches.indexOf(scene.batch) + 1} 批 · {Math.max(scene.batch.sources.length, scene.batch.targets.length)} 项 · {batchState(scene.batch)}</>}</p>
         {scene.batch ? <Comparison scene={scene} videos={videos} file={focus} /> : <Proof scene={scene} execution={e} file={focus} />}
       </div>
       <div className="opFoot">

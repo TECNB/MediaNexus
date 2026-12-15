@@ -162,6 +162,18 @@ export type PublicationBatch = {
 }
 
 export type TaskExecution = {
+  verification?: {
+    operation: string
+    label: string
+    location: string | null
+    started: number
+    timeout_ms: number | null
+    rounds: number
+    forced: number
+    matched: number
+    total: number
+    error: string | null
+  } | null
   batches?: PublicationBatch[]
   observations?: Record<string, number>
   delivery_error?: string | null
