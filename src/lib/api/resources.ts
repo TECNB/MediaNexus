@@ -753,11 +753,12 @@ export async function createMovieReleaseOpenListIngest(
 }
 
 export async function submitSeriesParts(
-  target: Pick<CreateSeriesReleaseOpenListIngestPayload, 'title' | 'original_title' | 'tmdb_id' | 'season_number' | 'task_product_type'>,
+  target: Pick<CreateSeriesReleaseOpenListIngestPayload, 'title' | 'original_title' | 'tmdb_id' | 'season_number' | 'task_product_type' | 'replacement_version'>,
   parts: import('@/types/resources').ReleasePart[],
 ) {
   const packages = parts.map(({ release, selection }) => ({
-    ...target, selection, release_title: release.title, indexer: release.indexer, size: release.size,
+    ...target, replacement_version: parts.length === 1 ? target.replacement_version : undefined,
+    selection, release_title: release.title, indexer: release.indexer, size: release.size,
     indexer_id: release.indexer_id, download_ref: release.download_ref,
     resolution_tags: release.resolution_tags, dynamic_range_tags: release.dynamic_range_tags,
   }))

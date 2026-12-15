@@ -150,7 +150,7 @@ test('整季一次提交，组合一次发送每包最终文件与确认信息',
       calls.push({ url: config.url, data: JSON.parse(config.data) })
       return { config, headers: {}, status: 200, statusText: 'OK', data: { code: 200, data: { id: 'task' } } }
     }
-    const target = { title: '剧集', tmdb_id: 10, season_number: 1, task_product_type: 'SERIES' }
+    const target = { title: '剧集', replacement_version: 'a'.repeat(64), tmdb_id: 10, season_number: 1, task_product_type: 'SERIES' }
     const parts = [1, 2].map(n => ({ release: { download_ref: 'ref' + n, title: '剧集' },
       selection: { files: { ['file' + n]: n }, confirm_season: true, override_identity: false } }))
     await api.submitSeriesParts(target, parts.slice(0, 1))
@@ -158,6 +158,8 @@ test('整季一次提交，组合一次发送每包最终文件与确认信息',
     assert.equal(calls.length, 2)
     assert.equal(calls[0].url, '/api/v1/resources/series/releases/openlist-ingest')
     assert.deepEqual(calls[0].data.selection, parts[0].selection)
+    assert.equal(calls[0].data.replacement_version, target.replacement_version)
+    assert.ok(calls[1].data.packages.every((p: object) => !('replacement_version' in p)))
     assert.equal(calls[1].url, '/api/v1/resources/series/releases/combination')
     assert.deepEqual(calls[1].data.packages.map((p: { selection: unknown }) => p.selection), parts.map(p => p.selection))
   } finally { await server.close() }

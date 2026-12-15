@@ -100,6 +100,7 @@ export type MediaLibraryPresenceParams = {
 export type MediaLibraryPresenceData = {
   manual_replacement_enabled?: boolean
   replacement_conflict?: string | null
+  replacement_version?: string | null
   check_available: boolean
   exists: boolean
   tmdb_id: number | null
@@ -336,6 +337,7 @@ export type SearchProwlarrReleasesParams = {
 }
 
 type SelectedReleasePayload = {
+  replacement_version?: string | null
   accept_unverified_risk?: boolean
   title: string
   original_title: string | null

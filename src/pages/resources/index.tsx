@@ -1067,11 +1067,12 @@ export function ResourceSearchPage() {
     handleOpenListIngest(item, qualityTag, seasonNumber, true)
   }
 
-  function handleConfirmAutoRelease(release: ProwlarrRelease, matches: EpisodeMatches, parts?: ReleasePart[]) {
+  function handleConfirmAutoRelease(release: ProwlarrRelease, matches: EpisodeMatches, parts?: ReleasePart[], replacementVersion?: string) {
     if (!autoReleaseConfirmation || autoReleaseConfirmation.isSubmitting) return
     const selection = autoReleaseConfirmation
     if (selection.checkingPresence || selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled)) return
     const commonPayload = {
+      replacement_version: replacementVersion,
       title: selection.item.title,
       original_title: selection.item.original_title,
       tmdb_id: selection.item.tmdb_id,
@@ -1091,6 +1092,7 @@ export function ResourceSearchPage() {
             year: selection.item.year as number,
           })
         : parts ? submitSeriesParts({
+            replacement_version: replacementVersion,
             title: selection.item.title, original_title: selection.item.original_title, tmdb_id: selection.item.tmdb_id,
             season_number: selection.seasonNumber!, task_product_type: selection.taskProductType ?? 'SERIES',
           }, parts)
@@ -1391,9 +1393,7 @@ export function ResourceSearchPage() {
               {selection.mediaType === 'series' && selection.seasonNumber
                 ? `《${selection.libraryPresence.matched_title || selection.item.title}》第 ${selection.seasonNumber} 季`
                 : `《${selection.libraryPresence.matched_title || selection.item.title}》`}
-              {selection.libraryPresence.manual_replacement_enabled
-                ? `。新版先下载到暂存目录，旧版保留。可在任务详情选择${selection.mediaType === 'series' ? '整季替换，缺集时还需再次确认' : '整部电影替换'}。`
-                : '，当前不允许重复入库。'}
+              {!selection.libraryPresence.manual_replacement_enabled && '，当前不允许重复入库。'}
             </div>
           ) : null}
 
@@ -1406,7 +1406,7 @@ export function ResourceSearchPage() {
               if (current.comparison?.id !== data.comparison?.id) return current
               return { ...current, releases: data.items, comparison: data.comparison }
             })}
-            busy={selection.isSubmitting} error={selection.submitError} replacement={selection.libraryPresence?.exists}
+            busy={selection.isSubmitting} error={selection.submitError} replacementVersion={selection.libraryPresence?.replacement_version}
             disabled={Boolean(selection.checkingPresence || selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled))}
             onSubmit={handleConfirmAutoRelease} />
         </div>

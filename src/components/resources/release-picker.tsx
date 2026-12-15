@@ -24,10 +24,10 @@ type Props = {
   disabled?: boolean
   busy: boolean
   error?: { ref: string; message: string } | null
-  replacement?: boolean
+  replacementVersion?: string | null
   retryEpisodes?: string | null
   retry?: boolean
-  onSubmit: (release: ProwlarrRelease, matches: EpisodeMatches, parts?: ReleasePart[]) => void
+  onSubmit: (release: ProwlarrRelease, matches: EpisodeMatches, parts?: ReleasePart[], replacementVersion?: string) => void
 }
 type Summary = ReturnType<typeof releaseSummary>
 
@@ -109,7 +109,7 @@ function price(row: Summary) {
   return row.release.evidence?.total_bytes != null ? formatSizeBytes(row.size) : formatReleaseSize(row.release)
 }
 
-export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSummary, folded, title, original, aliases, season, busy, disabled, replacement, onSubmit, error, retry, retryEpisodes }: Props) {
+export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSummary, folded, title, original, aliases, season, busy, disabled, replacementVersion, onSubmit, error, retry, retryEpisodes }: Props) {
   const { user } = useAuth()
   const target = tmdb && season && !retry ? { tmdb, season, title, original, category: anime ? 'ANIME' as const : 'TV' as const } : undefined
   const query = useSeasonStock(target)
@@ -126,10 +126,10 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSumm
   const rows = items.map(item => releaseSummary(item, series, matches[item.download_ref],
     confirmed[item.download_ref], user?.role === 'ADMIN', retryEpisodes, omitted[item.download_ref]))
   const packs = rows.filter(row => row.partial && row.ready && row.selectable)
-  function submit(row: Summary, parts?: ReleasePart[]) {
+  function submit(row: Summary, parts?: ReleasePart[], version?: string) {
     if (busy || disabled || blocked || !row.ready) return
     setSubmitting(row.release.download_ref)
-    onSubmit(row.release, row.matches, parts ?? (row.selectable ? [{ release: row.release, selection: row.selection }] : undefined))
+    onSubmit(row.release, row.matches, parts ?? (row.selectable ? [{ release: row.release, selection: row.selection }] : undefined), version)
   }
   const groups = [rows.filter(row => !row.partial), rows.filter(row => row.ready), rows.filter(row => row.partial)]
   const visible = folded ? [] : rankReleases(groups[filter], sort)
@@ -211,6 +211,8 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSumm
     <div ref={list} onScroll={savePosition} className={onUpdate ? "candidate-list" : undefined}>
     {visible.map(row => {
       const { release, used, expected, pending, ready, label } = row
+      const version = !retry && !(series && row.missing.length) && !row.selection.override_identity
+        ? replacementVersion ?? undefined : undefined
       const ref = release.download_ref
       const titles = release.evidence?.inventory?.titles ?? [title, original || '', ...aliases]
       const openFiles = () => setDialog({ ref, mode: 'files' })
@@ -241,14 +243,14 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSumm
           {!loading && !ready && !row.editable && !row.files.length &&
             <button className="link" onClick={() => setDialog({ ref, mode: 'reason' })}>查看原因</button>}
           {!!row.files.length && <button className="link" onClick={openFiles}><Folder /> {row.files.length} 个文件</button>}
-          {ready ? <button className="btn" disabled={busy || disabled || blocked || loading} onClick={() => series ? submit(row) : setDialog({ ref, mode: 'confirm' })}>
-            {busy && submitting === ref ? '正在提交…' : series && row.missing.length ? '分集入库' : replacement ? '下载新版' : series ? '整季入库' : '电影入库'}
+          {ready ? <button className="btn" disabled={busy || disabled || blocked || loading} onClick={() => series || version ? submit(row, undefined, version) : setDialog({ ref, mode: 'confirm' })}>
+            {busy && submitting === ref ? '正在提交…' : series && row.missing.length ? '分集入库' : version ? '入库新版' : series ? '整季入库' : '电影入库'}
           </button> : row.editable && <button className="btn secondary" onClick={openFiles}>
             {row.conflict ? '管理员处理' : row.requiresConfirmation && !confirmed[ref] ? '确认季度' : row.duplicates.length ? '选择版本' : '匹配集号'}
           </button>}
         </div></div>
         {series && ready && !!row.missing.length && <p className="sub">本次缺第 {row.missing.map(pad).join('、')} 集，可后续补齐。</p>}
-        {series && error?.ref === ref && <div className="error" role="alert">{error.message}</div>}
+        {(series || version) && error?.ref === ref && <div className="error" role="alert">{error.message}</div>}
       </article>
     })}
     {!visible.length && <article>暂无符合条件的资源。{filter !== 0 && <button className="link" onClick={() => setFilter(0)}>查看整季候选</button>}</article>}
@@ -281,13 +283,13 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSumm
       </div>}
     </Modal>}
     {active && dialog?.mode === 'confirm' && <Modal label="确认入库" close={close} locked={busy}>
-      <h2>{replacement ? '确认下载新版' : '确认入库'}</h2>
+      <h2>确认入库</h2>
       <p>{context}{series && ' · 全 ' + active.expected + ' 集'}<br />{active.release.title}<br />{price(active)}</p>
       {!active.ready && <div role="alert">{active.label}</div>}
       {error?.ref === dialog.ref && <div className="error" role="alert">{error.message}</div>}
       <div className="line"><button disabled={busy} onClick={close}>取消</button>
         <button className="btn" disabled={!active.ready || busy || disabled || blocked}
-          onClick={() => onSubmit(active.release, active.matches)}>{busy ? '正在提交…' : replacement ? '确认下载' : '确认入库'}</button></div>
+          onClick={() => onSubmit(active.release, active.matches)}>{busy ? '正在提交…' : '确认入库'}</button></div>
     </Modal>}
   </div>
 }
