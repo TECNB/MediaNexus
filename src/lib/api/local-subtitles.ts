@@ -15,6 +15,16 @@ export async function libraryPage(type: string, query: string, page: number, sig
     await javaApiClient.get(root, { params: { type, query, page, workId }, signal }),
   )
 }
+
+export async function manualSelection(kind: string, task: string, type: string, signal: AbortSignal) {
+  return unwrap<{ page: LibraryPage; workId: string }>(
+    await javaApiClient.get(
+      '/api/v1/task-center/subtitles/' + encodeURIComponent(kind) + '/' + encodeURIComponent(task) + '/manual',
+      { params: { type }, signal },
+    ),
+  )
+}
+
 export async function poster(work: Work, signal: AbortSignal) {
   const response = await javaApiClient.get<Blob>(root + '/poster/' + encodeURIComponent(work.id), {
     responseType: 'blob',

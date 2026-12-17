@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { PageContainer } from '@/components/layout/page-container'
 import { Button } from '@/components/ui/button'
-import { libraryPage, poster } from '@/lib/api/local-subtitles'
+import { libraryPage, manualSelection, poster } from '@/lib/api/local-subtitles'
 import { getJavaErrorMessage } from '@/lib/java-api'
 import { cn } from '@/lib/utils'
 import type { LibraryPage, Work } from '@/types/local-subtitles'
@@ -51,8 +51,14 @@ export function SubtitleManagePage() {
 
 function SubtitleLibrary({ params }: { params: URLSearchParams }) {
   const [type, setType] = useState(params.get('type') || 'all')
-  const [query, setQuery] = useState(params.get('q') || '')
+  const [query, setQuery] = useState(params.get('q') || params.get('fallback') || '')
   const [workId, setWorkId] = useState(params.get('work') || undefined)
+  const [manual, setManual] = useState(() => {
+    const kind = params.get('kind')
+    const task = params.get('task')
+    return kind && task ? { kind, task } : undefined
+  })
+  const [matchedId, setMatchedId] = useState('')
   const [page, setPage] = useState(1)
   const [retry, setRetry] = useState(0)
   const [data, setData] = useState<LibraryPage>()
@@ -68,10 +74,15 @@ function SubtitleLibrary({ params }: { params: URLSearchParams }) {
     const timer = window.setTimeout(
       async () => {
         try {
-          const next = await libraryPage(type, query.trim(), page, controller.signal, workId)
+          const target = manual && page === 1
+            ? await manualSelection(manual.kind, manual.task, type, controller.signal)
+            : undefined
+          const next = target?.page ?? await libraryPage(type, query.trim(), page, controller.signal, manual ? undefined : workId)
           if (controller.signal.aborted) return
           setData(next)
-          setSelected((id) => (next.items.some((w) => w.id === id) ? id : (next.items[0]?.id ?? '')))
+          setMatchedId(target?.workId ?? '')
+          if (manual) setSelected(target?.workId ?? '')
+          else setSelected((id) => (next.items.some((w) => w.id === id) ? id : (next.items[0]?.id ?? '')))
           list.current?.scrollTo(0, 0)
         } catch (err) {
           if (!controller.signal.aborted) {
@@ -82,13 +93,13 @@ function SubtitleLibrary({ params }: { params: URLSearchParams }) {
           if (!controller.signal.aborted) setBusy(false)
         }
       },
-      query ? 280 : 0,
+      query && !manual ? 280 : 0,
     )
     return () => {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [type, query, page, retry, workId])
+  }, [type, query, page, retry, workId, manual])
 
   useEffect(() => {
     const box = list.current
@@ -99,6 +110,13 @@ function SubtitleLibrary({ params }: { params: URLSearchParams }) {
     if (row.top < area.top || row.bottom > area.bottom) box.scrollTop += row.top - area.top - 2
     if (row.left < area.left || row.right > area.right) box.scrollLeft += row.left - area.left - 2
   }, [data, selected])
+
+  const matched = manual && matchedId ? data?.items.find((item) => item.id === matchedId) : undefined
+  function clearTarget() {
+    setManual(undefined)
+    setMatchedId('')
+    setWorkId(undefined)
+  }
 
   const work = data?.items.find((w) => w.id === selected)
   const pages = Math.ceil((data?.total ?? 0) / 24)
@@ -128,7 +146,8 @@ function SubtitleLibrary({ params }: { params: URLSearchParams }) {
                 key={value}
                 aria-pressed={type === value}
                 onClick={() => {
-                  setWorkId(undefined)
+                  setQuery(matched?.title ?? query)
+                  clearTarget()
                   setType(value)
                   setPage(1)
                 }}
@@ -149,10 +168,10 @@ function SubtitleLibrary({ params }: { params: URLSearchParams }) {
               type="search"
               aria-label="搜索片名或年份"
               placeholder="搜索片名或年份"
-              value={query}
+              value={manual && busy ? '' : matched?.title ?? query}
               className="min-w-0 flex-1 bg-transparent text-sm outline-none"
               onChange={(e) => {
-                setWorkId(undefined)
+                clearTarget()
                 setQuery(e.target.value)
                 setPage(1)
               }}
@@ -225,7 +244,7 @@ function SubtitleLibrary({ params }: { params: URLSearchParams }) {
           <div className={cn('min-w-0', busy && 'hidden')}>
             <SubtitleDetails
               key={work.id}
-              initialSeason={work.id === workId ? params.get('season') ?? '' : ''}
+              initialSeason={work.id === (manual ? matchedId : workId) ? params.get('season') ?? '' : ''}
               work={work}
               canEdit={data.canEdit}
               cover={<Cover work={work} large />}
@@ -233,7 +252,7 @@ function SubtitleLibrary({ params }: { params: URLSearchParams }) {
           </div>
         ) : (
           <div className={cn(card, 'space-y-3 p-10 text-center text-sm text-slate-500')}>
-            <p>{busy ? '正在读取媒体库…' : error || '没有匹配的作品'}</p>
+            <p>{busy ? '正在读取媒体库…' : error || (data?.items.length ? '请选择要配对的作品' : '没有匹配的作品')}</p>
             {error ? (
               <Button variant="outline" onClick={() => setRetry((n) => n + 1)}>
                 重试
@@ -241,7 +260,7 @@ function SubtitleLibrary({ params }: { params: URLSearchParams }) {
             ) : (
               !busy &&
               query && (
-                <Button variant="outline" onClick={() => { setWorkId(undefined); setQuery('') }}>
+                <Button variant="outline" onClick={() => { clearTarget(); setQuery(''); setPage(1) }}>
                   清空搜索
                 </Button>
               )

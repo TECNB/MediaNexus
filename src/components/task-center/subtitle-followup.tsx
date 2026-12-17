@@ -8,6 +8,21 @@ import { ReminderContext } from './use-reminders'
 
 type Progress = { state: 'WAITING' | 'RUNNING' | 'DONE' | 'MANUAL'; message: string; path: string; updated_at?: string | null }
 
+function manualPath(detail: OpenListTaskCenterDetail, path: string) {
+  const params = new URLSearchParams(path.split('?')[1])
+  const type = { ANIME: 'anime', SERIES: 'tv', MOVIE: 'movies', ADULT: '' }[detail.product_type]
+  if (type) params.set('type', type)
+  // 任务名仅用于无法唯一定位的历史记录，不作为首次片库查询词。
+  params.set('fallback', params.get('q') || detail.title)
+  params.delete('q')
+  params.set('kind', detail.task_type)
+  params.set('task', detail.id)
+  if (!params.has('season') && detail.execution?.season != null && type !== 'movies') {
+    params.set('season', String(detail.execution.season))
+  }
+  return '/subtitles?' + params
+}
+
 export function SubtitleFollowup({ detail }: { detail: OpenListTaskCenterDetail }) {
   const { task_type: kind, id } = detail
   const { refresh } = useContext(ReminderContext)
@@ -61,7 +76,7 @@ export function SubtitleFollowup({ detail }: { detail: OpenListTaskCenterDetail 
         {pending ? '最近更新' : manual ? '转人工' : '完成于'} {progress.updated_at.replace('T', ' ').slice(0, 19)}
         {!pending && sinceDelivery >= 0 && ` · 入库后 ${duration(sinceDelivery)}`}
       </time>}
-      {!pending && <Link to={progress.path} className="ml-auto inline-flex items-center gap-1 font-medium text-blue-700">
+      {!pending && <Link to={manual ? manualPath(detail, progress.path) : progress.path} className="ml-auto inline-flex items-center gap-1 font-medium text-blue-700">
         {manual ? '手动配对' : '字幕管理'}<ChevronRight size={15} />
       </Link>}
     </div>
