@@ -4,7 +4,7 @@ import { Combination, Versions } from './episode-selection'
 import { Fragment, useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, Folder, Star, LoaderCircle } from 'lucide-react'
 import { formatReleaseSize, formatSizeBytes } from '@/lib/release-size'
-import type { EpisodeMatches, ReleasePart, ProwlarrRelease, ReleaseFile, ReleaseComparison, ProwlarrReleaseSearchData } from '@/types/resources'
+import type { MediaLibraryPresenceData, EpisodeMatches, ReleasePart, ProwlarrRelease, ReleaseFile, ReleaseComparison, ProwlarrReleaseSearchData } from '@/types/resources'
 import { pad, rankReleases, releaseSummary, releaseTags, titleParts } from './release-summary'
 import { ReleaseComparisonProgress } from './release-comparison-progress'
 import './release-picker.css'
@@ -24,6 +24,7 @@ type Props = {
   disabled?: boolean
   busy: boolean
   error?: { ref: string; message: string } | null
+  versions?: MediaLibraryPresenceData['versions']
   replacementVersion?: string | null
   retryEpisodes?: string | null
   retry?: boolean
@@ -109,8 +110,12 @@ function price(row: Summary) {
   return row.release.evidence?.total_bytes != null ? formatSizeBytes(row.size) : formatReleaseSize(row.release)
 }
 
-export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSummary, folded, title, original, aliases, season, busy, disabled, replacementVersion, onSubmit, error, retry, retryEpisodes }: Props) {
+export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSummary, folded, title, original, aliases, season, busy, disabled, versions = [], replacementVersion, onSubmit, error, retry, retryEpisodes }: Props) {
   const { user } = useAuth()
+  const [choice, setChoice] = useState('')
+  const revision = user?.role === 'ADMIN' && versions.length ? replacementVersion : null
+  const selected = versions.find(v => choice === `replace:${revision}:${v.id}`)
+  const intent = revision && (selected || choice === `add:${revision}`) ? choice : undefined
   const target = tmdb && season && !retry ? { tmdb, season, title, original, category: anime ? 'ANIME' as const : 'TV' as const } : undefined
   const query = useSeasonStock(target)
   const blocked = !!target && (!query.stock || !!query.stock.blocked || query.busy)
@@ -127,7 +132,7 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSumm
     confirmed[item.download_ref], user?.role === 'ADMIN', retryEpisodes, omitted[item.download_ref]))
   const packs = rows.filter(row => row.partial && row.ready && row.selectable)
   function submit(row: Summary, parts?: ReleasePart[], version?: string) {
-    if (busy || disabled || blocked || !row.ready) return
+    if (busy || disabled || blocked || !row.ready || (revision && !row.missing.length && !version)) return
     setSubmitting(row.release.download_ref)
     onSubmit(row.release, row.matches, parts ?? (row.selectable ? [{ release: row.release, selection: row.selection }] : undefined), version)
   }
@@ -186,6 +191,19 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSumm
   }
 
   return <div className="release-picker">
+    {revision && <fieldset disabled={busy} className="space-y-2 rounded-xl border p-3 text-sm">
+      <legend>版本操作</legend>
+      <select value={intent ?? ''} aria-label="版本操作" onChange={event => setChoice(event.target.value)}>
+        <option value="">请选择操作</option>
+        <option value={`add:${revision}`}>新增版本</option>
+        {versions.map(v => <option key={v.id} value={`replace:${revision}:${v.id}`}>替换指定版本 · {v.label}</option>)}
+      </select>
+      <p>下载完成后计算码率。{selected ? `仅替换 ${selected.label}。` : '新增时同名自动换源。'}</p>
+      {versions.map(v => <div key={v.id}>
+        {selected === v ? '替换' : selected ? '保留' : intent ? '非同名则保留' : '现有'} · {v.label}
+        {selected !== v && v.migrations.map(path => <p className="sub" key={path}>旧名迁移 · {path}</p>)}
+      </div>)}
+    </fieldset>}
     {target && <StockPanel query={query} />}
     {onUpdate && <ReleaseComparisonProgress comparison={comparison} items={items} ready={groups[1].length} onSummary={onSummary}
       locate={rows.some(row => row.release.download_ref === best) ? locate : undefined} disabled={busy} onUpdate={onUpdate} />}
@@ -212,7 +230,7 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSumm
     {visible.map(row => {
       const { release, used, expected, pending, ready, label } = row
       const version = !retry && !(series && row.missing.length) && !row.selection.override_identity
-        ? replacementVersion ?? undefined : undefined
+        ? intent : undefined
       const ref = release.download_ref
       const titles = release.evidence?.inventory?.titles ?? [title, original || '', ...aliases]
       const openFiles = () => setDialog({ ref, mode: 'files' })
@@ -243,8 +261,8 @@ export function ReleasePicker({ tmdb, anime, items, comparison, onUpdate, onSumm
           {!loading && !ready && !row.editable && !row.files.length &&
             <button className="link" onClick={() => setDialog({ ref, mode: 'reason' })}>查看原因</button>}
           {!!row.files.length && <button className="link" onClick={openFiles}><Folder /> {row.files.length} 个文件</button>}
-          {ready ? <button className="btn" disabled={busy || disabled || blocked || loading} onClick={() => series || version ? submit(row, undefined, version) : setDialog({ ref, mode: 'confirm' })}>
-            {busy && submitting === ref ? '正在提交…' : series && row.missing.length ? '分集入库' : version ? '入库新版' : series ? '整季入库' : '电影入库'}
+          {ready ? <button className="btn" disabled={busy || disabled || blocked || loading || (!!revision && !row.missing.length && !version)} onClick={() => series || version ? submit(row, undefined, version) : setDialog({ ref, mode: 'confirm' })}>
+            {busy && submitting === ref ? '正在提交…' : series && row.missing.length ? '分集入库' : version ? selected ? '替换指定版本' : '新增版本' : series ? '整季入库' : '电影入库'}
           </button> : row.editable && <button className="btn secondary" onClick={openFiles}>
             {row.conflict ? '管理员处理' : row.requiresConfirmation && !confirmed[ref] ? '确认季度' : row.duplicates.length ? '选择版本' : '匹配集号'}
           </button>}

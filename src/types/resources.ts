@@ -98,6 +98,7 @@ export type MediaLibraryPresenceParams = {
 }
 
 export type MediaLibraryPresenceData = {
+  versions?: { id: string; label: string; migrations: string[] }[]
   manual_replacement_enabled?: boolean
   replacement_conflict?: string | null
   replacement_version?: string | null

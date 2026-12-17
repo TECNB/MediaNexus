@@ -1406,7 +1406,7 @@ export function ResourceSearchPage() {
               if (current.comparison?.id !== data.comparison?.id) return current
               return { ...current, releases: data.items, comparison: data.comparison }
             })}
-            busy={selection.isSubmitting} error={selection.submitError} replacementVersion={selection.libraryPresence?.replacement_version}
+            busy={selection.isSubmitting} error={selection.submitError} versions={selection.libraryPresence?.versions} replacementVersion={selection.libraryPresence?.replacement_version}
             disabled={Boolean(selection.checkingPresence || selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled))}
             onSubmit={handleConfirmAutoRelease} />
         </div>
