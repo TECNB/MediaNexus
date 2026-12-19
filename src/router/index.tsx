@@ -12,6 +12,7 @@ import { AnimeFollowPage } from '@/pages/anime-follow'
 import { EmbyWatchRankingsPage } from '@/pages/emby-watch-rankings'
 import { DocsPage } from '@/pages/docs'
 import { AutomationPage } from '@/pages/automation'
+import { ForumPage } from '@/pages/automation/forum95'
 import { MetadataCompletionPage } from '@/pages/automation/metadata'
 import { TelegramAutomationPage } from '@/pages/automation/telegram'
 import { WeComAutomationPage } from '@/pages/automation/wecom'
@@ -98,6 +99,10 @@ export const router = createBrowserRouter([
             <AutomationPage />
           </ProtectedRoute>
         ),
+      },
+      {
+        path: 'automation/forum95',
+        element: <ProtectedRoute requiredRole="ADMIN"><ForumPage /></ProtectedRoute>,
       },
       {
         path: 'automation/metadata',
