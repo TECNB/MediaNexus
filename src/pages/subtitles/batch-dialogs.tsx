@@ -75,6 +75,7 @@ export function BatchDelete(props: Props) {
   const [review, setReview] = useState(false)
   const [busy, setBusy] = useState(false)
   const rows = group.flatMap((v) => v.files.map((file) => ({ v, file })))
+  const originals = new Set(rows.filter(({ file }) => picked.includes(file.id)).map(({ file }) => file.path)).size
   const visible = rows.filter(({ file }) =>
     review ? picked.includes(file.id) : !language || file.language === language,
   )
@@ -93,7 +94,7 @@ export function BatchDelete(props: Props) {
       <div className="space-y-3 p-4">
         {review ? (
           <p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-800">
-            将永久删除以下 {picked.length} 份外挂字幕，无法撤销。视频和内封字幕不受影响。
+            将永久删除以下 {originals} 份外挂字幕，无法撤销。视频和内封字幕不受影响。
           </p>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
@@ -119,7 +120,7 @@ export function BatchDelete(props: Props) {
               variant="outline"
               onClick={() => setPicked(visible.map((r) => r.file.id))}
             >
-              全选 {visible.length} 份
+              全选 {new Set(visible.map(({ file }) => file.path)).size} 份
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setPicked([])}>
               清空
@@ -135,15 +136,16 @@ export function BatchDelete(props: Props) {
                 type="checkbox"
                 className="size-4 shrink-0"
                 checked={picked.includes(file.id)}
-                onChange={(e) =>
-                  setPicked(
-                    e.target.checked ? [...picked, file.id] : picked.filter((id) => id !== file.id),
-                  )
-                }
+                onChange={(e) => {
+                  const ids = rows.filter((r) => r.file.path === file.path).map((r) => r.file.id)
+                  setPicked(e.target.checked ? [...picked, ...ids] : picked.filter((id) => !ids.includes(id)))
+                }}
               />
             )}
             <span className="break-all">
-              {work.library !== 'movies' && episodeCode(v)} {label(file)} ·{' '}
+              {rows.some((r) => r.file.id !== file.id && r.file.path === file.path)
+                ? '共享 · ' + v.name
+                : work.library !== 'movies' && episodeCode(v)} {label(file)} ·{' '}
               {file.format.toUpperCase()}
               <span className="block text-xs text-slate-500">{file.path}</span>
             </span>
@@ -159,7 +161,7 @@ export function BatchDelete(props: Props) {
           disabled={busy || !picked.length}
           onClick={review ? submit : () => setReview(true)}
         >
-          {busy ? '删除中…' : review ? '确认永久删除' : '核对删除范围'} {picked.length} 份
+          {busy ? '删除中…' : review ? '确认永久删除' : '核对删除范围'} {originals} 份
         </Button>
       </footer>
     </Shell>

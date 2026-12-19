@@ -392,6 +392,30 @@ test('targeted submit and deletion send only explicitly selected versions', asyn
   ])
 })
 
+test('targeted preview counts shared originals separately from video coverage', () => {
+  const { TargetPreview } = load('src/pages/subtitles/target-preview.tsx', {
+    '@/components/ui/button': { Button: 'button' },
+    '@/components/ui/form-control': { SelectControl: 'select' },
+    '@/lib/api/local-subtitles': {}, '@/lib/java-api': {},
+  })
+  const group = Array.from({ length: 20 }, (_, i) => ({
+    id: String(i), season: 1, episode: Math.floor(i / 2) + 1, files: [],
+    name: '少年法庭 - E' + (Math.floor(i / 2) + 1) + ' - ' + (i % 2 ? '1080p' : '2160p') + '.strm',
+  }))
+  const files = group.map((v, index) => ({
+    video: v.id, index, target: v.episode + '.zh-CN.srt', original: v.episode + '.srt',
+    originalIndex: v.episode - 1, language: 'zh-CN', reason: '', replaceIds: [],
+  }))
+  const html = renderToStaticMarkup(React.createElement(TargetPreview, {
+    group, canEdit: true, plan: { files, skipped: [] },
+  }))
+  assert.match(html, /预计外挂中文覆盖 20\/20 个视频/)
+  assert.match(html, /确认补充 10 份/)
+  assert.match(html, /保存 10 份原件/)
+  assert.match(html, /1080p/)
+  assert.match(html, /2160p/)
+})
+
 test('targeted preview orders episodes and separates unmatched from remaining Chinese gaps', () => {
   const { TargetPreview } = load('src/pages/subtitles/target-preview.tsx', {
     '@/components/ui/button': { Button: 'button' },

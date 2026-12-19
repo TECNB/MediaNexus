@@ -29,6 +29,10 @@ export type Pick = Record<number, string>
 export type Mode = '仅补充缺失' | '替换同语言' | '手动选择'
 type Row = Preview['files'][number]
 
+export function originalCount(rows: Row[]) {
+  return new Set(rows.map((row) => row.originalIndex ?? row.index)).size
+}
+
 export function chooseRow(current: Pick, plan: Preview, row: Row, original?: string) {
   const next = { ...current }
   delete next[row.index]

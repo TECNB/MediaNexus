@@ -5,7 +5,7 @@ import { SelectControl } from '@/components/ui/form-control'
 import * as api from '@/lib/api/local-subtitles'
 import { getJavaErrorMessage } from '@/lib/java-api'
 import type { Preview, Sidecar, Video, Work } from '@/types/local-subtitles'
-import { validSelection, keyOf } from './local-selection'
+import { validSelection, keyOf, originalCount } from './local-selection'
 import { episodeCode, label, languages, size } from './presentation'
 
 export type Action =
@@ -96,7 +96,10 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
         kind === '删除'
           ? await api.remove(work, video.id, file.id)
           : await api.commit(plan!.id, picked)
-      const message = kind === '删除' ? '已删除所选字幕' : '已写入 ' + result.completed + ' 份字幕'
+      const message = kind === '删除' ? '已删除所选字幕'
+        : result.completed === picked.length
+          ? '已写入 ' + originalCount(plan!.files.filter((row) => picked.includes(row.index))) + ' 份字幕'
+          : '已确认 ' + result.completed + ' 项字幕关联'
       done([message, ...result.warnings].join('。'))
     } catch (e) {
       setError((getJavaErrorMessage(e) || '操作结果未确认') + '。请核对文件后再试。')
@@ -224,7 +227,7 @@ export function SubtitleDialog({ action, group, work, close, done }: Props) {
             <>
               <div className="flex items-center justify-between">
                 <strong>
-                  已选 {picked.length} / {plan.files.length} 份
+                  已选 {originalCount(plan.files.filter((row) => picked.includes(row.index)))} 份原件 · {picked.length} 项关联
                 </strong>
                 <Button
                   variant="ghost"

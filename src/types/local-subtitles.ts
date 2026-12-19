@@ -40,6 +40,7 @@ export type Preview = {
     language: string
     replaceIds: string[]
     autoReplace: boolean
+    originalIndex?: number
   }[]
   skipped: string[]
 }

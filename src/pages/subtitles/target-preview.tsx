@@ -6,7 +6,7 @@ import { commit } from '@/lib/api/local-subtitles'
 import { getJavaErrorMessage } from '@/lib/java-api'
 import type { Preview, Video } from '@/types/local-subtitles'
 import { episodeCode, languages } from './presentation'
-import { recommended, chooseRow, keyOf, type Mode, type Pick } from './local-selection'
+import { recommended, chooseRow, keyOf, originalCount, type Mode, type Pick } from './local-selection'
 
 type Props = {
   plan: Preview
@@ -49,8 +49,10 @@ export function TargetPreview({
   const replacements = selected
     .filter((row) => picked[row.index])
     .map((row) => ({ index: row.index, file: picked[row.index] }))
+  const originals = originalCount(selected)
+  const replaced = originalCount(selected.filter((row) => picked[row.index]))
   const existing = group.flatMap((v) => v.files)
-  const preserved = existing.length - replacements.length
+  const preserved = new Set(existing.filter((f) => !replacements.some((r) => r.file === f.id)).map((f) => f.path)).size
   const missing = group.filter((v) => !files.some((row) => row.video === v.id))
   const covered = group.filter(
     (v) =>
@@ -60,9 +62,9 @@ export function TargetPreview({
   const gaps = group.filter((v) => !covered.includes(v))
   const summary =
     '新增 ' +
-    (selected.length - replacements.length) +
+    (originals - replaced) +
     ' · 替换 ' +
-    replacements.length +
+    replaced +
     ' · 保留 ' +
     preserved
   function chooseMode(next: Mode) {
@@ -102,7 +104,10 @@ export function TargetPreview({
         selected.map((row) => row.index),
         replacements,
       )
-      done(['已写入 ' + result.completed + ' 份字幕', ...result.warnings].join('。'))
+      const message = result.completed === selected.length
+        ? '已写入 ' + originals + ' 份字幕，覆盖 ' + new Set(selected.map((row) => row.video)).size + ' 个视频'
+        : '已确认 ' + result.completed + ' 项字幕关联'
+      done([message, ...result.warnings].join('。'))
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 409) {
         setError(getJavaErrorMessage(err) || '预览已失效，请重新搜索')
@@ -117,7 +122,11 @@ export function TargetPreview({
       ? row.index in picked
       : filter === '全部' || (filter === '可操作' ? available(row) : !available(row)),
   )
-  const title = (v: Video) => (v.episode ? episodeCode(v) : v.name)
+  const title = (v: Video) => {
+    if (!v.episode) return v.name
+    const duplicate = group.some((other) => other.id !== v.id && other.episode === v.episode)
+    return duplicate ? v.name.replace(/\.strm$/i, '') : episodeCode(v)
+  }
   if (stale)
     return (
       <p role="alert" className="p-4 text-amber-800">
@@ -160,6 +169,9 @@ export function TargetPreview({
         <p className="font-medium">
           预计外挂中文覆盖 {covered.length}/{group.length} 个视频 · 本包未匹配 {missing.length}
         </p>
+        {originals < selected.length && (
+          <p className="text-slate-600">同集多版本共享字幕，保存 {originals} 份原件，通过软链接关联各版本。</p>
+        )}
         {!review && (
           <div className="flex flex-wrap items-center gap-1">
             {['全部', '可操作', '保留与异常'].map((f) => (
@@ -307,7 +319,7 @@ export function TargetPreview({
                   : replacements.length
                     ? '核对替换'
                     : '确认补充'}{' '}
-              {selected.length} 份
+              {originals} 份
             </Button>
           </>
         )}
