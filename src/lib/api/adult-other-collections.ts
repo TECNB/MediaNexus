@@ -90,7 +90,7 @@ type SyncRequest = {
 }
 
 const ADULT_OTHER_COLLECTIONS_ERROR_MESSAGE =
-  'Adult-Other 合集同步请求失败，请稍后重试。'
+  'Adult-Telegram 合集同步请求失败，请稍后重试。'
 const ADULT_OTHER_COLLECTIONS_TIMEOUT_MS = 0
 
 export async function getLatestAdultOtherCollectionSyncRun(

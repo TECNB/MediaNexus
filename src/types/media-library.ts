@@ -4,6 +4,7 @@ export type MediaLibraryId =
   | 'variety'
   | 'anime'
   | 'adult-other'
+  | 'adult-sehuatang'
   | 'adult-jav'
 
 export type MediaCapacity = {

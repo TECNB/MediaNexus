@@ -617,7 +617,7 @@ function parseMinItemCount(value: string) {
 }
 
 function sourceFolderLabel(path: string | null | undefined) {
-  return path && path.length > 0 ? path : '全部 Adult - Other'
+  return path && path.length > 0 ? path : '全部 Adult-Telegram'
 }
 
 function autoSymlinkTargetLabel(target: AutoSymlinkRefreshTarget) {
@@ -1167,7 +1167,7 @@ export function DashboardPage() {
         setErrorMessage(
           error instanceof Error
             ? error.message
-            : 'Adult-Other 合集同步请求失败',
+            : 'Adult-Telegram 合集同步请求失败',
         )
         setStatus('error')
       } finally {
@@ -1252,7 +1252,7 @@ export function DashboardPage() {
   return (
     <PageContainer
       title="控制台"
-      description="查看实时观看、Adult-Other 库存健康度与自动化运行情况。"
+      description="查看实时观看、Adult-Telegram 库存健康度与自动化运行情况。"
     >
       <div className="space-y-6">
         <div className="divide-y divide-slate-200 overflow-hidden rounded-xl bg-white shadow-shell ring-1 ring-slate-200">
@@ -1563,7 +1563,7 @@ export function DashboardPage() {
                   }
                   value={selectedSourceFolderPath}
                 >
-                  <option value="">全部 Adult - Other</option>
+                  <option value="">全部 Adult-Telegram</option>
                   {sourceFolders.map((folder) => (
                     <option key={folder.path} value={folder.path}>
                       {sourceFolderOptionLabel(folder)}

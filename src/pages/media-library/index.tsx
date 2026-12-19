@@ -67,9 +67,10 @@ const libraryTabs: LibraryTab[] = [
   { id: 'anime', label: '动漫', icon: Sparkles },
   {
     id: 'adult-other',
-    label: 'Adult - Other',
+    label: 'Adult-Telegram',
     icon: Clapperboard,
   },
+  { id: 'adult-sehuatang', label: 'Adult-Sehuatang', icon: Film },
   { id: 'adult-jav', label: 'Adult-JAV', icon: Disc3 },
 ]
 
@@ -279,7 +280,7 @@ function MediaLibraryPageContent() {
   const [byCapacity, setByCapacity] = useState(false)
   const [storageView, setStorageView] = useState(false)
   const [completedCount, setCompletedCount] = useState(0)
-  const adultLibrary = libraryId === 'adult-other' || libraryId === 'adult-jav'
+  const adultLibrary = libraryId.startsWith('adult-')
   const showStorage = adultLibrary && storageView
   const [page, setPage] = useState(1)
   const [data, setData] = useState<MediaLibraryPageData | null>(null)

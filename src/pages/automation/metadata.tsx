@@ -201,7 +201,7 @@ export function MetadataCompletionPage() {
   const choose = (i: number) => {
     setFilter(i); setSource(''); setQuery(''); setPage(0); setOpen(''); setConfirmed('')
   }
-  return <PageContainer title="自动化" description="管理 JAVDB 与 Telegram 入库后的封面、评分和角标。">
+  return <PageContainer title="自动化" description="管理 JAVDB、Telegram 与 Sehuatang 入库后的封面、评分和角标。">
     <AutomationNavigation active="metadata" />
     {error && <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}
       <Button variant="outline" size="sm" onClick={() => void load()}>重新读取</Button></div>}
@@ -258,7 +258,7 @@ export function MetadataCompletionPage() {
         <h3 className="font-semibold">影片明细 · {shown.length} 部</h3>
         <div className="my-2 flex flex-wrap gap-2">
           <select className={field} aria-label="来源" value={source} onChange={e => { setSource(e.target.value); setPage(0) }}>
-            <option value="">全部来源</option><option>JAVDB</option><option>Telegram</option></select>
+            <option value="">全部来源</option><option>JAVDB</option><option>Telegram</option><option>Sehuatang</option></select>
           <select className={field} aria-label="状态" value={filter} onChange={e => choose(Number(e.target.value))}>{filters.map((label, i) => <option key={i} value={i}>{i ? label : '全部状态'}</option>)}</select>
           <select className={field} aria-label="收录时间排序" value={newestFirst ? 'newest' : 'oldest'}
             onChange={e => { setNewestFirst(e.target.value === 'newest'); setPage(0) }}>
