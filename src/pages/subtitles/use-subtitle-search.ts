@@ -6,6 +6,7 @@ import type { Preview, Video, Work } from '@/types/local-subtitles'
 
 export function useSubtitleSearch(work: Work, video: Video) {
   const request = useRef<AbortController>()
+  const searchTitle = useRef('')
   const [error, setError] = useState('')
   const [retryable, setRetryable] = useState(false)
   const [plan, setPlan] = useState<Preview>()
@@ -26,7 +27,8 @@ export function useSubtitleSearch(work: Work, video: Video) {
   const [progress, setProgress] = useState('')
   const [skippedFormats, setSkippedFormats] = useState<string[]>([])
   const fetchSource = useCallback(
-    async (selected?: api.Provider, chosen?: api.SubtitleSource, confirmDownload = false) => {
+    async (selected?: api.Provider, chosen?: api.SubtitleSource, confirmDownload = false, keyword?: string) => {
+      if (keyword !== undefined) searchTitle.current = keyword.trim()
       request.current?.abort()
       const controller = new AbortController()
       request.current = controller
@@ -62,7 +64,7 @@ export function useSubtitleSearch(work: Work, video: Video) {
             else {
               setSources([])
               setProgress(`正在搜索${label}字幕…`)
-              const matches = await api.searchSources(work, video.id, site, signal)
+              const matches = await api.searchSources(work, video.id, site, signal, searchTitle.current)
               if (signal.aborted) return
               setSources(matches)
               candidates = matches.slice(0, 2)
@@ -71,7 +73,7 @@ export function useSubtitleSearch(work: Work, video: Video) {
                   setFallbackReason('伪射手暂无匹配的中文字幕')
                   continue
                 }
-                setError(`${label} 暂无匹配的中文字幕。可切换来源或使用本地上传。`)
+                setError(`${label} 暂无匹配的中文字幕。可试用其他片名、切换来源或本地上传。`)
                 return
               }
             }

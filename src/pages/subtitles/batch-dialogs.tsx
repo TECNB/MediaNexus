@@ -172,6 +172,8 @@ export function TargetedDialog(props: Props & { canEdit: boolean }) {
   const { work, video } = props
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [keyword, setKeyword] = useState('')
+  const [activeTitle, setActiveTitle] = useState('')
   const {
     provider,
     sources,
@@ -223,6 +225,34 @@ export function TargetedDialog(props: Props & { canEdit: boolean }) {
             ASSRT 射手网（伪）提供
           </a>
         )}
+        <details className="w-full text-xs">
+          <summary className="cursor-pointer py-1">
+            {activeTitle ? '当前搜索片名 · ' + activeTitle : '用其他片名搜索'}
+          </summary>
+          <form
+            className="flex items-center gap-2 py-1"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (busy || progress) return
+              setExpanded(false)
+              setActiveTitle(keyword.trim())
+              void fetchSource(provider, undefined, false, keyword)
+            }}
+          >
+            <input
+              className="min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm"
+              aria-label="其他片名"
+              placeholder="中文别名或原片名，留空恢复自动搜索"
+              maxLength={120}
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+            />
+            <Button type="submit" size="sm" disabled={busy || !!progress}>
+              {keyword.trim() ? '搜索' : '自动搜索'}
+            </Button>
+          </form>
+          <p className="text-slate-500">仅用于本次搜索，确认前请核对作品、年份和季集。</p>
+        </details>
         {fallbackReason && (
           <p className="w-full text-xs text-amber-800">{fallbackReason}，已切换到 SubHD。</p>
         )}

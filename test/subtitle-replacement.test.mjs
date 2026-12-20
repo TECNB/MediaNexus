@@ -471,6 +471,7 @@ test('pending polling starts immediately and repeats every four seconds, skips i
 test('SubHD manual confirmation gates fallback, switching and re-search, while ASSRT previews automatically', async () => {
   const calls = []
   const cards = [{id:'first'},{id:'second'}]
+  const titles = []
   let empty = true
   const { useSubtitleSearch } = load('src/pages/subtitles/use-subtitle-search.ts', {
     react: {
@@ -479,7 +480,10 @@ test('SubHD manual confirmation gates fallback, switching and re-search, while A
     },
     '@/lib/java-api': { getJavaErrorMessage: () => '' },
     '@/lib/api/local-subtitles': {
-      searchSources: async (_, __, site) => site === 'assrt' && empty ? [] : cards,
+      searchSources: async (_, __, site, signal, keyword) => {
+        titles.push(keyword)
+        return site === 'assrt' && empty ? [] : cards
+      },
       previewSource: async (_, __, site, id, automatic) => {
         calls.push([site, id, automatic])
         return {id, files:[{video:'v'}]}
@@ -501,4 +505,8 @@ test('SubHD manual confirmation gates fallback, switching and re-search, while A
   empty = false
   await fetchSource()
   assert.deepEqual(calls[1], ['assrt','first',true])
+  await fetchSource('subhd', undefined, false, ' 我的解放日志 ')
+  await fetchSource('assrt')
+  await fetchSource('subhd', undefined, false, ' ')
+  assert.deepEqual(titles.slice(-3), ['我的解放日志', '我的解放日志', ''])
 })

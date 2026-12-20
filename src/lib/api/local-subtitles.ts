@@ -52,9 +52,10 @@ export async function searchSources(
   video: string,
   provider: Provider,
   signal: AbortSignal,
+  keyword = '',
 ) {
   const url = `${workPath(work)}/${video}/${provider}/search`
-  return unwrap<SubtitleSource[]>(await javaApiClient.post(url, null, { signal, timeout: 60_000 }))
+  return unwrap<SubtitleSource[]>(await javaApiClient.post(url, null, { signal, timeout: 60_000, params: keyword ? { keyword } : undefined }))
 }
 
 export async function previewSource(
