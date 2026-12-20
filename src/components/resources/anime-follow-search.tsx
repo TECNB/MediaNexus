@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Check, ChevronDown, ChevronUp, ImageOff, Loader2, RefreshCw, Search, Sparkles } from 'lucide-react'
 
+import { createAnimeMagnetIngestTask } from '@/lib/api/magnet-ingest'
+import { checkMediaLibraryPresence } from '@/lib/api/resources'
+import { submitManualMagnet } from '@/lib/release-selection'
 import { Button } from '@/components/ui/button'
 import { SelectControl } from '@/components/ui/form-control'
 import { analyzeAnimeFollow, getAnimeFollowProviders, searchAnimeFollow, subscribeAnimeFollow } from '@/lib/api/anime-follow'
@@ -9,6 +12,7 @@ import { getJavaErrorMessage, isJavaRequestCanceledError } from '@/lib/java-api'
 import { cn } from '@/lib/utils'
 import type {
   AnimeFollowAnalysisItem,
+  AnimeSeasonPack,
   AnimeFollowCandidate,
   AnimeFollowSubscriptionResult,
 } from '@/types/anime-follow'
@@ -142,12 +146,12 @@ function formatRowAnalysisLine(analysis: AnimeFollowAnalysisItem) {
 
 function compareAnalyzed(a: AnimeFollowAnalysisItem, b: AnimeFollowAnalysisItem) {
   if (a.recommended !== b.recommended) return a.recommended ? -1 : 1
+  if (!a.ended && !b.ended && a.median_delay_days !== b.median_delay_days) {
+    return (a.median_delay_days ?? Infinity) - (b.median_delay_days ?? Infinity)
+  }
   const rateA = a.estimated_mbps ?? -1
   const rateB = b.estimated_mbps ?? -1
   if (rateA !== rateB) return rateB - rateA
-  const delayA = a.median_delay_days ?? Number.POSITIVE_INFINITY
-  const delayB = b.median_delay_days ?? Number.POSITIVE_INFINITY
-  if (delayA !== delayB) return delayA - delayB
   return (b.median_bytes ?? -1) - (a.median_bytes ?? -1)
 }
 
@@ -227,11 +231,14 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
   const [panels, setPanels] = useState<Record<string, PanelState>>({})
   const [compareOpen, setCompareOpen] = useState<Record<string, boolean>>({})
   const [matchOpen, setMatchOpen] = useState<Record<string, boolean>>({})
+  const navigate = useNavigate()
+  const [related, setRelated] = useState<Record<string, string>>({})
+  const [packs, setPacks] = useState<AnimeSeasonPack[]>([])
   const [analysisByRef, setAnalysisByRef] = useState<Record<string, AnimeFollowAnalysisItem>>({})
   const [analysisStatus, setAnalysisStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
   const [analysisError, setAnalysisError] = useState<string | null>(null)
   const [analysisAttempt, setAnalysisAttempt] = useState(0)
-  const [selection, setSelection] = useState<{ candidate: AnimeFollowCandidate; workKey: string } | null>(null)
+  const [selection, setSelection] = useState<{ candidate: AnimeFollowCandidate; workKey: string; pack?: AnimeSeasonPack } | null>(null)
   const [pending, setPending] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [notice, setNotice] = useState<AnimeFollowSubscriptionResult | null>(null)
@@ -273,6 +280,8 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
     setPanels({})
     setCompareOpen({})
     setMatchOpen({})
+    setRelated({})
+    setPacks([])
     setAnalysisByRef({})
     setAnalysisStatus('idle')
     setAnalysisError(null)
@@ -316,6 +325,8 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
       for (const entry of result.items ?? []) {
         if (entry.candidate_ref) next[entry.candidate_ref] = entry
       }
+      setRelated(result.related ?? {})
+      setPacks(result.packs ?? [])
       setAnalysisByRef(next)
       setAnalysisStatus('success')
     }).catch(error => {
@@ -394,7 +405,7 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
   }
 
   async function confirmSubscription() {
-    if (!selection?.candidate.candidate_ref || selection.candidate.subscribed || subscriptionRef.current) return
+    if (!selection?.candidate.candidate_ref || (!selection.pack && selection.candidate.subscribed) || subscriptionRef.current) return
     const candidate = selection.candidate
     const requestId = searchIdRef.current
     const controller = new AbortController()
@@ -402,6 +413,31 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
     setPending(true)
     setSubmitError(null)
     try {
+      if (selection.pack) {
+        const pack = selection.pack
+        const stock = await checkMediaLibraryPresence({
+          manual_category: 'ANIME', media_type: 'series', tmdb_id: pack.tmdb_id, season_number: pack.season,
+        }, controller.signal)
+        if (controller.signal.aborted || searchIdRef.current !== requestId) return
+        if (stock.active_task_id) {
+          navigate('/tasks/' + (stock.active_task_type ?? 'anime') + '/' + encodeURIComponent(stock.active_task_id))
+          return
+        }
+        if (stock.replacement_conflict || !stock.check_available || stock.exists) {
+          setSubmitError(stock.replacement_conflict || (stock.exists
+            ? '本季已收录，请在整季入库中管理已有版本。' : '暂时无法确认库存，请稍后重试。'))
+          return
+        }
+        const task = await submitManualMagnet(risk => createAnimeMagnetIngestTask({
+          magnet: 'magnet:?xt=urn:btih:' + pack.btih, tmdb_id: pack.tmdb_id, season_number: pack.season,
+          title: candidate.title, name_cn: candidate.title, name: null, ...risk,
+        }))
+        if (task && !controller.signal.aborted && searchIdRef.current === requestId) {
+          setSelection(null)
+          navigate('/tasks/anime/' + encodeURIComponent(task.id))
+        }
+        return
+      }
       const result = await subscribeAnimeFollow(candidate.candidate_ref, controller.signal)
       if (controller.signal.aborted || searchIdRef.current !== requestId) return
       if (result.status === 'added' || result.status === 'exists') {
@@ -413,7 +449,8 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
       setSelection(null)
     } catch (error) {
       if (!controller.signal.aborted && searchIdRef.current === requestId && !isJavaRequestCanceledError(error)) {
-        setSubmitError(getJavaErrorMessage(error) ?? '创建订阅失败，请重试。')
+        setSubmitError(selection.pack ? (error instanceof Error ? error.message : '请在任务中心核对入库结果。')
+          : getJavaErrorMessage(error) ?? '创建订阅失败，请重试。')
       }
     } finally {
       if (subscriptionRef.current === controller) {
@@ -604,6 +641,12 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
 
             <div className="space-y-4">
               {works.map(work => {
+                const seasonPacks = packs.flatMap(pack => {
+                  const candidate = work.items.find(c => c.candidate_ref === pack.candidate_ref)
+                  return candidate && pack.season === work.seasonNumber ? [{ candidate, pack }] : []
+                }).sort((a, b) => Number(a.pack.continuous) - Number(b.pack.continuous)
+                  || b.pack.estimated_mbps - a.pack.estimated_mbps)
+                const relatedTargets = new Set(Object.values(related))
                 const groups = [...new Set(work.items.map(groupName))]
                 const dupLabels = duplicateLabelsForWork(work.items)
                 const panel = panels[work.key] ?? null
@@ -636,6 +679,7 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
                   .find(a => a && (a.ended !== null || a.aired_episode !== null || a.total_episodes !== null))
 
                 const scheduleParts: string[] = []
+                if (!scheduleSource && seasonPacks.length) scheduleParts.push('本季已完结 · 共 ' + seasonPacks[0].pack.sizes.length + ' 集')
                 if (scheduleSource?.ended === true) scheduleParts.push('本季已完结')
                 if (scheduleSource?.aired_episode != null && scheduleSource?.total_episodes != null) {
                   scheduleParts.push(`已播 ${scheduleSource.aired_episode} / ${scheduleSource.total_episodes} 集`)
@@ -647,6 +691,7 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
 
                 // Real per-ref analysis for this work-season
                 const analyzedEntries = work.items
+                  .filter(candidate => !related[candidate.candidate_ref])
                   .map(candidate => ({ candidate, analysis: analysisByRef[candidate.candidate_ref] }))
                   .filter((entry): entry is { candidate: AnimeFollowCandidate; analysis: AnimeFollowAnalysisItem } => !!entry.analysis)
                   .sort((a, b) => compareAnalyzed(a.analysis, b.analysis))
@@ -755,6 +800,39 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
                       </div>
                     </div>
 
+                    {seasonPacks.length > 0 && (
+                      <section aria-label="完整合集" className="mt-4 rounded-2xl border border-blue-200/80 bg-blue-50/50 p-4">
+                        <h4 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-blue-800">
+                          <Sparkles className="h-4 w-4" />完整合集
+                        </h4>
+                        {seasonPacks.map(({ candidate, pack }, index) => (
+                          <div key={pack.btih} className="border-t border-blue-100 py-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0 text-sm">
+                                <strong>{groupName(candidate)} · {resolutionLabel(candidate.resolution)}</strong>
+                                {index === 0 && !pack.continuous && <span className="ml-2 text-xs font-semibold text-blue-700">整季推荐</span>}
+                                <p className="mt-1 text-xs text-slate-600">
+                                  {candidate.subtitle} · 全 {pack.sizes.length} 集 · 每集约 {formatMiB(pack.median_bytes)} · 约 {pack.estimated_mbps.toFixed(2)} Mbps
+                                </p>
+                              </div>
+                              {pack.continuous ? <span className="text-xs text-slate-600">连续编号 · 仅供对比</span> :
+                                <Button size="sm" disabled={pending} onClick={() => {
+                                  setSubmitError(null)
+                                  setSelection({ candidate, workKey: work.key, pack })
+                                }}>整季入库</Button>}
+                            </div>
+                            <details className="mt-1.5 text-xs text-slate-600">
+                              <summary className="cursor-pointer">查看每集大小</summary>
+                              <div className="mt-2 grid grid-cols-2 gap-1 tabular-nums sm:grid-cols-4">
+                                {pack.sizes.map((bytes, i) => <span key={i}>第 {i + 1} 集 · {formatMiB(bytes)}</span>)}
+                              </div>
+                            </details>
+                          </div>
+                        ))}
+                        <p className="text-xs text-slate-500">按正片文件大小中位数和每集 24 分钟估算。合集不计更新延迟。</p>
+                      </section>
+                    )}
+
                     {!subscribedCandidate && topRec && (
                       <section
                         aria-label="推荐追更版本"
@@ -763,7 +841,7 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="inline-flex items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">
                             <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-                            推荐
+                            {topRec.analysis.ended ? '单集版推荐' : '追更推荐'}
                           </span>
                           <b className="text-sm font-semibold text-slate-950">
                             {groupName(topRec.candidate)} · {topRec.candidate.subtitle?.trim() || '字幕未标注'}
@@ -846,7 +924,7 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
                               }}
                               className="h-8 rounded-lg bg-slate-950 px-3 text-xs text-white hover:bg-slate-800"
                             >
-                              订阅推荐版本
+                              {topRec.analysis.ended ? '订阅单集版' : '订阅推荐版本'}
                             </Button>
                           )}
                         </div>
@@ -883,7 +961,7 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
                         {isCompareOpen && comparableEntries.length > 0 && (
                           <div className="mt-3 space-y-2 border-t border-blue-200/70 pt-3">
                             <p className="text-xs text-slate-500">
-                              按近期可比单集样本统计。发布日期来自公开记录，非本站入库时间。
+                              按近期单集统计，码率按每集 24 分钟估算。发布日期来自公开记录。
                             </p>
                             {comparableEntries.map(({ candidate, analysis }, idx) => {
                               const dupTag = dupLabels.get(candidate.candidate_ref)
@@ -1013,7 +1091,11 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
                             visible.map(candidate => {
                               const dupTag = dupLabels.get(candidate.candidate_ref)
                               const analysis = analysisByRef[candidate.candidate_ref]
-                              const analysisLine = analysis ? formatRowAnalysisLine(analysis) : ''
+                              const analysisLine = [
+                                related[candidate.candidate_ref] ? candidate.original_title + ' · 已计入同组版本' :
+                                  relatedTargets.has(candidate.candidate_ref) ? '包含同组不同编码' : '',
+                                analysis ? formatRowAnalysisLine(analysis) : '',
+                              ].filter(Boolean).join(' · ')
                               const isSelfSubscribed = candidate.subscribed
                               const hasOtherSub = !!subscribedCandidate && !isSelfSubscribed
 
@@ -1106,7 +1188,19 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
           }}
           className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-2xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40 sm:p-6"
         >
-          {existingWorkSub ? (
+          {selection.pack ? (
+            <>
+              <h2 id="anime-follow-confirm-title" className="text-lg font-semibold">确认整季入库？</h2>
+              <p className="mt-4">{selection.candidate.title} · {seasonLabel(selection.pack.season)} · 全 {selection.pack.sizes.length} 集</p>
+              <p className="mt-1 text-sm text-slate-600">{groupName(selection.candidate)} · {candidateDetailsText(selection.candidate)}</p>
+              <p id="anime-follow-confirm-warning" className="mt-4 text-sm text-slate-600">仅创建本次整季下载任务，不会创建追更订阅或替换已有版本。</p>
+              {submitError && <p role="alert" className="mt-3 text-sm text-rose-700">{submitError}</p>}
+              <div className="mt-5 flex justify-end gap-2">
+                <Button ref={cancelRef} variant="outline" disabled={pending} onClick={() => setSelection(null)}>取消</Button>
+                <Button disabled={pending} onClick={() => void confirmSubscription()}>{pending ? '正在核对…' : '确认入库'}</Button>
+              </div>
+            </>
+          ) : existingWorkSub ? (
             <>
               <h2 id="anime-follow-confirm-title" className="text-lg font-semibold">该季已有订阅</h2>
               <p className="mt-3 break-words font-medium">

@@ -42,7 +42,20 @@ export type AnimeFollowAnalysisItem = {
   samples: AnimeFollowAnalysisSample[]
 }
 
+export type AnimeSeasonPack = {
+  candidate_ref: string
+  tmdb_id: number
+  season: number
+  btih: string
+  sizes: number[]
+  median_bytes: number
+  estimated_mbps: number
+  continuous: boolean
+}
+
 export type AnimeFollowAnalysisResult = {
+  related?: Record<string, string>
+  packs?: AnimeSeasonPack[]
   items: AnimeFollowAnalysisItem[]
 }
 
