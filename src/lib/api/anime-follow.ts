@@ -1,6 +1,14 @@
 import { getJavaErrorMessage, isJavaRequestCanceledError, javaApiClient } from '@/lib/java-api'
 import type { JavaApiResponse } from '@/types/anime'
-import type { AnimeBackfillBatch, AnimeFollowOverview, AnimeFollowRssChange, AnimeFollowRssPreviewRequest, AnimeFollowSearchResult, AnimeFollowSubscriptionResult } from '@/types/anime-follow'
+import type {
+  AnimeBackfillBatch,
+  AnimeFollowAnalysisResult,
+  AnimeFollowOverview,
+  AnimeFollowRssChange,
+  AnimeFollowRssPreviewRequest,
+  AnimeFollowSearchResult,
+  AnimeFollowSubscriptionResult,
+} from '@/types/anime-follow'
 
 export function getAnimeFollowOverview(signal?: AbortSignal): Promise<AnimeFollowOverview> {
   return request(
@@ -39,6 +47,17 @@ export function searchAnimeFollow(term: string, site: string, signal?: AbortSign
       signal,
     }),
     '追番搜索失败，请稍后重试。',
+  )
+}
+
+export function analyzeAnimeFollow(candidateRefs: string[], signal?: AbortSignal): Promise<AnimeFollowAnalysisResult> {
+  const refs = [...new Set(candidateRefs.map(ref => ref.trim()).filter(Boolean))].slice(0, 100)
+  if (!refs.length) return Promise.resolve({ items: [] })
+  return request(
+    () => javaApiClient.post<JavaApiResponse<AnimeFollowAnalysisResult>>(`${base}/analysis`, {
+      candidate_refs: refs,
+    }, { signal, timeout: 60_000 }),
+    '发布组分析暂不可用，不影响手动选择订阅。',
   )
 }
 

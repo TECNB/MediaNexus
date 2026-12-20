@@ -245,11 +245,12 @@ export async function getSeriesSeasons(
 
 export async function checkMediaLibraryPresence(
   params: MediaLibraryPresenceParams,
+  signal?: AbortSignal,
 ): Promise<MediaLibraryPresenceData> {
   try {
     const response = await javaApiClient.get<
       JavaApiResponse<MediaLibraryPresenceData>
-    >('/api/v1/media-library/presence', { params })
+    >('/api/v1/media-library/presence', { params, signal })
 
     if (response.data.code !== 200 || !response.data.data) {
       throw new Error(response.data.message || 'media library presence check failed')
@@ -257,6 +258,10 @@ export async function checkMediaLibraryPresence(
 
     return response.data.data
   } catch (error) {
+    if (isRequestCanceledError(error)) {
+      throw error
+    }
+
     throw new Error(
       getJavaErrorMessage(error) || '媒体库存在性检查暂时不可用。',
     )

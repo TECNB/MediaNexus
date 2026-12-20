@@ -85,23 +85,30 @@ export function ReleaseComparisonProgress({ comparison, items, ready, onSummary,
   const blocked = status === 'BLOCKED' || status === 'PAUSED'
   const total = comparison.checked + comparison.pending
   const available = ready ?? items.filter(item => item.evidence?.status === 'RECOMMENDABLE').length
+  const partialFailure = blocked && available > 0 && !error
   const unavailable = items.filter(item => item.evidence?.status === 'UNVERIFIED').length
   const unsuitable = items.filter(item => item.evidence?.status === 'UNSUITABLE').length
   const summary = [unavailable && unavailable + ' 条暂无法核验', unsuitable && unsuitable + ' 条不符合要求'].filter(Boolean).join('，')
-  const tip = blocked ? comparison.message : done ? summary || (total ? '已核验全部候选' : '未找到相关资源')
-    : comparison.searching ? '已收到首批资源，其他来源仍在搜索'
-    : available ? '已找到可入库资源，正在核验其余候选' : '正在核验文件清单'
-  const Icon = blocked || error ? TriangleAlert : done ? Check : LoaderCircle
-  return <section className={'release-progress ' + (blocked || error ? 'blocked' : done ? 'done' : 'running')}
+  const tip = partialFailure
+    ? `已有 ${available} 个可入库 · ${comparison.message || '部分来源暂不可用'}`
+    : blocked ? comparison.message : done ? summary || (total ? '已核验全部候选' : '未找到相关资源')
+      : comparison.searching ? '已收到首批资源，其他来源仍在搜索'
+      : available ? '已找到可入库资源，正在核验其余候选' : '正在核验文件清单'
+  const Icon = (blocked && !partialFailure) || error ? TriangleAlert : done || partialFailure ? Check : LoaderCircle
+  const variant = error ? 'blocked' : partialFailure ? 'partial' : blocked ? 'blocked' : done ? 'done' : 'running'
+  return <section className={'release-progress ' + variant}
     aria-label="资源核验进度" role="status">
     <div><strong><Icon size={15} className={Icon === LoaderCircle ? 'animate-spin' : ''} />
-      {error ? '进度读取失败' : blocked ? '部分来源暂不可用' : done ? '核验完成' : comparison.searching ? '正在搜索资源' : '正在核验资源'}
-    </strong><span>已处理 {comparison.checked} / {total}{'\u3000·\u3000'}可入库 {available}</span></div>
-    <div className="track"><div style={{ width: (total ? comparison.checked / total * 100 : done ? 100 : 0) + '%' }} /></div>
+      {error ? '进度读取失败' : partialFailure ? '已有可用候选' : blocked ? '部分来源暂不可用' : done ? '核验完成' : comparison.searching ? '正在搜索资源' : '正在核验资源'}
+    </strong><span>{done ? `共 ${total || items.length} 个候选\u3000·\u3000可入库 ${available}` : `已处理 ${comparison.checked} / ${total}\u3000·\u3000可入库 ${available}`}</span></div>
+    {!partialFailure && <div className="track"><div style={{ width: (total ? comparison.checked / total * 100 : done ? 100 : 0) + '%' }} /></div>}
     <div><span>{error || notice || tip}</span>
-      {error && status === 'RUNNING' ? <button disabled={disabled} onClick={() => { setError(null); setRevision(value => value + 1) }}>重试读取进度</button>
-        : blocked ? <button disabled={busy || disabled} onClick={() => void continueComparison()}>{busy ? '正在重试…' : '重试失败部分'}</button>
-        : recommended && locate && <button onClick={locate}>定位推荐</button>}
+      <span className="progress-actions">
+        {error && status === 'RUNNING' ? <button type="button" disabled={disabled} onClick={() => { setError(null); setRevision(value => value + 1) }}>重试读取进度</button>
+          : blocked ? <button type="button" disabled={busy || disabled} onClick={() => void continueComparison()}>{busy ? '正在重试…' : '重试失败部分'}</button>
+          : null}
+        {recommended && locate && <button type="button" onClick={locate}>定位推荐</button>}
+      </span>
     </div>
   </section>
 }

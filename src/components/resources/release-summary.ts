@@ -1,4 +1,4 @@
-import type { ReleaseComparison, EpisodeMatches, ProwlarrRelease, ReleaseFile } from '@/types/resources'
+import type { OpenListQualityTag, ReleaseComparison, EpisodeMatches, ProwlarrRelease, ReleaseFile } from '@/types/resources'
 
 export const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -120,8 +120,45 @@ export function combineEpisodes(rows: ReturnType<typeof releaseSummary>[], choic
 export function comparisonSummary(comparison: ReleaseComparison, available: number, error: string | null) {
   if (error) return error
   const total = comparison.checked + comparison.pending
-  if (comparison.status === 'BLOCKED' || comparison.status === 'PAUSED') return comparison.message
+  if (comparison.status === 'BLOCKED' || comparison.status === 'PAUSED') {
+    return available > 0
+      ? `已有 ${available} 个可入库 · ${comparison.message || '部分来源暂不可用'}`
+      : comparison.message
+  }
   if (comparison.status === 'COMPLETE') return total ? `核验完成 · 可入库 ${available} 条` : '未找到相关资源'
   if (!total) return '正在搜索资源…'
   return `已处理 ${comparison.checked} / ${total} 条 · 可入库 ${available} 条`
+}
+
+export function releaseSubtitleHint(release: ProwlarrRelease): string {
+  const title = release.title
+  if (/简繁.*内封|簡繁.*內封|繁简.*内封|繁簡.*內封/i.test(title)) return '简繁内封'
+  if (/简繁.*内嵌|簡繁.*內嵌|繁简.*内嵌|繁簡.*內嵌/i.test(title)) return '简繁内嵌'
+  if (/简[体中]?.*内封|簡[體中]?.*內封/i.test(title)) return '简体内封'
+  if (/简[体中]?.*内嵌|簡[體中]?.*內嵌/i.test(title)) return '简体内嵌'
+  if (/繁[体中]?.*内封|繁[體中]?.*內封/i.test(title)) return '繁体内封'
+  if (/繁[体中]?.*内嵌|繁[體中]?.*內嵌/i.test(title)) return '繁体内嵌'
+  if (/简繁|簡繁|繁简|繁簡/i.test(title)) return '简繁字幕'
+  if (/简体|簡體|简中|簡中|\b(?:chs|sc|zh-cn)\b/i.test(title)) return '简体字幕'
+  if (/繁体|繁體|繁中|\b(?:cht|tc|zh-tw)\b/i.test(title)) return '繁体字幕'
+  if (/中文字幕|中字|双语|雙語/i.test(title)) return '中文字幕'
+  if (/英文字幕|英字/i.test(title)) return '英文字幕'
+  return '字幕未标注'
+}
+
+export function qualityFallbackNote(
+  release: ProwlarrRelease,
+  preferredQuality?: OpenListQualityTag | null,
+): { isFallback: boolean; label: string } {
+  const tags = release.resolution_tags
+  if (!preferredQuality) {
+    return { isFallback: false, label: tags.length ? tags.join(' / ') : '分辨率未知' }
+  }
+  if (tags.includes(preferredQuality)) {
+    return { isFallback: false, label: tags.join(' / ') }
+  }
+  if (tags.length > 0) {
+    return { isFallback: true, label: `暂无 ${preferredQuality}，推荐 ${tags.join(' / ')}` }
+  }
+  return { isFallback: true, label: `暂无 ${preferredQuality}，分辨率未标注` }
 }

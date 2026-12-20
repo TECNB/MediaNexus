@@ -18,7 +18,7 @@ export function SearchBar({
   onChange,
   onSubmit,
   className,
-  placeholder = '搜索电影、电视剧、动漫…',
+  placeholder = '输入片名，可加空格和年份…',
   isSubmitting = false,
   submitDisabled = false,
 }: SearchBarProps) {
@@ -31,10 +31,10 @@ export function SearchBar({
         }
         onSubmit()
       }}
-      className={cn('w-full max-w-[560px]', className)}
+      className={cn('w-full', className)}
     >
       <div className="group relative">
-        <Search className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-slate-500" />
+        <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-slate-600" />
 
         <input
           type="search"
@@ -43,7 +43,7 @@ export function SearchBar({
           aria-label="搜索资源"
           autoComplete="off"
           placeholder={placeholder}
-          className="h-16 w-full rounded-[24px] border border-slate-200/80 bg-white pl-14 pr-28 text-[15px] text-slate-900 shadow-[0_10px_30px_rgba(15,23,42,0.04)] outline-none transition focus:border-slate-300 focus:ring-2 focus:ring-slate-200/60"
+          className="h-12 w-full rounded-[14px] border border-slate-200 bg-slate-50/85 pl-11 pr-24 text-[14.5px] text-slate-900 outline-none transition focus:border-slate-400 focus:bg-white focus:ring-2 focus:ring-slate-200/70"
         />
 
         <Button
@@ -51,9 +51,9 @@ export function SearchBar({
           size="sm"
           disabled={submitDisabled}
           aria-busy={isSubmitting}
-          className="absolute right-2 top-1/2 h-11 -translate-y-1/2 rounded-[18px] bg-slate-900 px-4 text-sm font-semibold text-white shadow-none hover:bg-slate-800"
+          className="absolute right-1.5 top-1/2 h-9 -translate-y-1/2 rounded-[10px] bg-slate-950 px-4 text-[13px] font-semibold text-white shadow-none hover:bg-slate-800"
         >
-          {isSubmitting ? '搜索中...' : '搜索'}
+          {isSubmitting ? '搜索中…' : '搜索'}
         </Button>
       </div>
     </form>

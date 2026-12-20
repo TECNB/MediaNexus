@@ -23,9 +23,9 @@ export function ReleaseSourceSwitch({
   return (
     <div
       role="tablist"
-      aria-label="资源类型"
+      aria-label="来源"
       className={cn(
-        'grid w-full max-w-[520px] grid-cols-2 gap-1 rounded-[20px] border border-slate-200/80 bg-slate-100/90 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]',
+        'inline-flex items-center gap-0.5 rounded-xl border border-slate-200/80 bg-slate-100/90 p-1',
         className,
       )}
     >
@@ -40,10 +40,10 @@ export function ReleaseSourceSwitch({
             aria-selected={isActive}
             onClick={() => onChange(option.value)}
             className={cn(
-              'rounded-[16px] px-5 py-2.5 text-center text-sm font-semibold transition-colors',
+              'min-h-[34px] rounded-[9px] px-3.5 py-1.5 text-center text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500',
               isActive
-                ? 'bg-white text-slate-950 shadow-[0_6px_18px_rgba(15,23,42,0.08)]'
-                : 'text-slate-500 hover:text-slate-900',
+                ? 'bg-white font-semibold text-slate-950 shadow-[0_2px_8px_rgba(15,23,42,0.07)]'
+                : 'font-medium text-slate-500 hover:text-slate-900',
             )}
           >
             {option.label}

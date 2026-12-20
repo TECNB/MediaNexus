@@ -102,6 +102,8 @@ export type MediaLibraryPresenceData = {
   manual_replacement_enabled?: boolean
   replacement_conflict?: string | null
   replacement_version?: string | null
+  active_task_id?: string | null
+  emby_url?: string | null
   check_available: boolean
   exists: boolean
   tmdb_id: number | null

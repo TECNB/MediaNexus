@@ -16,12 +16,14 @@ import { supplyBgmOperation } from '@/lib/api/bgm-wishlist'
 import { PageContainer } from '@/components/layout/page-container'
 import { QuarkReleasePanel } from '@/components/resources/quark-release-panel'
 import { ReleaseEpisodeCoverage } from '@/components/resources/release-episode-coverage'
+import { ReleasePresenceBanner, type PresenceWithLinks } from '@/components/resources/release-presence-banner'
 import { ReleaseReviewBadges, ReleaseReviewDetails } from '@/components/resources/release-review'
 import { ReleaseComparisonProgress } from '@/components/resources/release-comparison-progress'
 import { isReleaseSelectionDisabled, requiresUnverifiedRisk, unverifiedReleaseWarning } from '@/lib/release-selection'
 import { Button } from '@/components/ui/button'
 import { SelectControl } from '@/components/ui/form-control'
 import {
+  checkMediaLibraryPresence,
   createMovieReleaseOpenListIngest,
   createSeriesReleaseOpenListIngest,
   submitSeriesParts,
@@ -256,6 +258,15 @@ export function ResourcePublishPage() {
     keys: [],
     message: null,
   })
+  const presenceRequestIdRef = useRef(0)
+  const [presenceRevision, setPresenceRevision] = useState(0)
+  const [presenceState, setPresenceState] = useState<{
+    status: 'idle' | 'loading' | 'success' | 'error'
+    data: PresenceWithLinks | null
+  }>({
+    status: 'idle',
+    data: null,
+  })
 
   useEffect(() => {
     if (typeof pageState?.seasonNumber === 'number') {
@@ -391,6 +402,40 @@ export function ResourcePublishPage() {
     [],
   )
 
+  useEffect(() => {
+    if (
+      releaseSource !== 'prowlarr' ||
+      retryContextState.context ||
+      pageState?.bgmOperation ||
+      !pageState ||
+      !item ||
+      (mediaType !== 'movie' && mediaType !== 'series')
+    ) {
+      presenceRequestIdRef.current += 1
+      setPresenceState({ status: 'idle', data: null })
+      return
+    }
+
+    const requestId = presenceRequestIdRef.current + 1
+    presenceRequestIdRef.current = requestId
+    setPresenceState((current) => ({ status: 'loading', data: current.data }))
+
+    void checkMediaLibraryPresence({
+      manual_category: mediaType === 'movie' ? 'MOVIE' : isAnimeSeason ? 'ANIME' : 'TV',
+      media_type: mediaType,
+      tmdb_id: item.tmdb_id,
+      season_number: mediaType === 'series' ? seasonNumber : null,
+    })
+      .then((data) => {
+        if (presenceRequestIdRef.current !== requestId) return
+        setPresenceState({ status: 'success', data: data as PresenceWithLinks })
+      })
+      .catch(() => {
+        if (presenceRequestIdRef.current !== requestId) return
+        setPresenceState({ status: 'error', data: null })
+      })
+  }, [isAnimeSeason, item, mediaType, pageState, presenceRevision, releaseSource, retryContextState.context, seasonNumber])
+
   const filteredItems = useMemo(
     () =>
       loadState.items.filter(
@@ -481,6 +526,32 @@ export function ResourcePublishPage() {
     { all: 0, dolby_vision: 0, hdr: 0, sdr: 0, unmarked: 0 },
   )
 
+  const visibleResolutionFilters = RESOLUTION_FILTERS.filter(
+    (option) => option.value === 'all' || resolutionCounts[option.value] > 0 || resolutionFilter === option.value,
+  )
+  const visibleDynamicFilters = DYNAMIC_FILTERS.filter(
+    (option) => option.value === 'all' || dynamicCounts[option.value] > 0 || dynamicFilter === option.value,
+  )
+  const showResolutionFilters = visibleResolutionFilters.length > 2 || resolutionFilter !== 'all'
+  const showDynamicFilters = visibleDynamicFilters.length > 2 || dynamicFilter !== 'all'
+
+  const presence = presenceState.data
+  const presenceChecked = !retryContextState.context && !pageState.bgmOperation
+  const presenceBlocked = presenceChecked && Boolean(
+    presenceState.status === 'loading' ||
+    presence?.active_task_id ||
+    presence?.replacement_conflict ||
+    (presence?.check_available && presence?.exists && !presence?.manual_replacement_enabled),
+  )
+  const presenceVersions =
+    presenceChecked && presence?.check_available && presence?.manual_replacement_enabled
+      ? presence.versions
+      : undefined
+  const presenceReplacementVersion =
+    presenceChecked && presence?.check_available && presence?.manual_replacement_enabled
+      ? presence.replacement_version
+      : undefined
+
   function handleRefreshReleases() {
     if (!pageState || !item) {
       return
@@ -498,6 +569,9 @@ export function ResourcePublishPage() {
       message: null, startedAt: Date.now(),
     }))
     setSubmitState({ keys: [], message: null })
+    if (!retryContextState.context && !pageState.bgmOperation) {
+      setPresenceRevision((current) => current + 1)
+    }
 
     const request =
       mediaType === 'movie'
@@ -564,7 +638,13 @@ export function ResourcePublishPage() {
       })
   }
 
-  async function handleSubmit(release: ProwlarrRelease, key: string, matches?: EpisodeMatches, parts?: ReleasePart[]) {
+  async function handleSubmit(
+    release: ProwlarrRelease,
+    key: string,
+    matches?: EpisodeMatches,
+    parts?: ReleasePart[],
+    replacementVersion?: string,
+  ) {
     if (mediaType !== 'movie' && mediaType !== 'series') {
       return
     }
@@ -582,28 +662,65 @@ export function ResourcePublishPage() {
     }))
 
     if (!retryContextState.context) {
-      const isIngestAllowed = await checkMediaLibraryIngestAllowed(
-        {
-          media_type: activeMediaType,
-          manual_category: pageState?.bgmOperation ? undefined : activeMediaType === 'movie' ? 'MOVIE' : isAnimeSeason ? 'ANIME' : 'TV',
-          tmdb_id: item!.tmdb_id,
-          season_number:
-            activeMediaType === 'series' ? seasonNumber : null,
-        },
-        item!.title,
-      )
-      if (!isIngestAllowed) {
-        setSubmitState((current) => ({
-          keys: current.keys.filter((itemKey) => itemKey !== key),
-          message: null,
-        }))
-        return
+      const presenceParams = {
+        media_type: activeMediaType,
+        manual_category: pageState?.bgmOperation ? undefined : activeMediaType === 'movie' ? 'MOVIE' as const : isAnimeSeason ? 'ANIME' as const : 'TV' as const,
+        tmdb_id: item!.tmdb_id,
+        season_number:
+          activeMediaType === 'series' ? seasonNumber : null,
+      }
+
+      if (replacementVersion) {
+        try {
+          const latestPresence = (await checkMediaLibraryPresence(presenceParams)) as PresenceWithLinks
+          if (signal?.aborted || releaseSearchRequestIdRef.current !== requestId) return
+          setPresenceState({ status: 'success', data: latestPresence })
+          const conflictMessage = latestPresence.active_task_id
+            ? '当前目标已有进行中的入库任务，暂不支持重复提交。'
+            : latestPresence.replacement_conflict
+              ? latestPresence.replacement_conflict
+              : !latestPresence.check_available
+                ? '媒体库库存暂不可核实，无法执行新增或替换版本，请先重试核对。'
+                : latestPresence.exists && !latestPresence.manual_replacement_enabled
+                  ? '当前账号无权执行多版本或替换操作。'
+                  : null
+          if (conflictMessage) {
+            setSubmitState((current) => ({
+              keys: current.keys.filter((itemKey) => itemKey !== key),
+              failedRef: release.download_ref,
+              message: conflictMessage,
+            }))
+            return
+          }
+        } catch {
+          if (signal?.aborted || releaseSearchRequestIdRef.current !== requestId) return
+          setPresenceState({ status: 'error', data: null })
+          setSubmitState((current) => ({
+            keys: current.keys.filter((itemKey) => itemKey !== key),
+            failedRef: release.download_ref,
+            message: '提交前复核媒体库库存失败，暂不执行版本替换，请重试核对。',
+          }))
+          return
+        }
+      } else {
+        const isIngestAllowed = await checkMediaLibraryIngestAllowed(
+          presenceParams,
+          item!.title,
+        )
+        if (!isIngestAllowed) {
+          setSubmitState((current) => ({
+            keys: current.keys.filter((itemKey) => itemKey !== key),
+            message: null,
+          }))
+          return
+        }
       }
     }
 
     if (signal?.aborted || releaseSearchRequestIdRef.current !== requestId) return
 
     const commonPayload = {
+      ...(replacementVersion ? { replacement_version: replacementVersion } : {}),
       ...(acceptUnverifiedRisk ? { accept_unverified_risk: true } : {}),
       title: item!.title,
       original_title: item!.original_title,
@@ -638,8 +755,12 @@ export function ResourcePublishPage() {
             year: item!.year as number,
           }).then((task) => getTaskRoute(activeMediaType, task.id))
         : parts ? submitSeriesParts({
-            title: item!.title, original_title: item!.original_title, tmdb_id: item!.tmdb_id,
-            season_number: seasonNumber, task_product_type: pageState?.taskProductType ?? 'SERIES',
+            title: item!.title,
+            original_title: item!.original_title,
+            tmdb_id: item!.tmdb_id,
+            season_number: seasonNumber,
+            task_product_type: pageState?.taskProductType ?? 'SERIES',
+            replacement_version: replacementVersion,
           }, parts).then(task => parts.length > 1 ? '/tasks' : getTaskRoute(activeMediaType, task.id))
         : createSeriesReleaseOpenListIngest({
             ...commonPayload,
@@ -781,63 +902,82 @@ export function ResourcePublishPage() {
         </section>
       ) : null}
 
-      <section className="rounded-lg bg-white p-5">
-        <div className="grid gap-5 xl:grid-cols-2">
-          <div>
-            <p className="text-xs font-semibold text-slate-500">分辨率</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {RESOLUTION_FILTERS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setResolutionFilter(option.value)}
-                  className={cn(
-                    'rounded-lg px-3 py-2 text-xs font-semibold transition',
-                    resolutionFilter === option.value
-                      ? 'bg-slate-950 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
-                  )}
-                >
-                  {option.label} {resolutionCounts[option.value]}
-                </button>
-              ))}
-            </div>
+      {presenceChecked && (
+        <ReleasePresenceBanner
+          mediaType={mediaType}
+          title={item.title}
+          seasonNumber={mediaType === 'series' ? seasonNumber : null}
+          status={presenceState.status}
+          presence={presence}
+          onRetry={() => setPresenceRevision((current) => current + 1)}
+        />
+      )}
+
+      {(showResolutionFilters || showDynamicFilters) && (
+        <section className="rounded-lg bg-white p-5">
+          <div className={cn('grid gap-5', showResolutionFilters && showDynamicFilters && 'xl:grid-cols-2')}>
+            {showResolutionFilters && (
+              <div>
+                <p className="text-xs font-semibold text-slate-500">分辨率</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {visibleResolutionFilters.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => setResolutionFilter(option.value)}
+                      className={cn(
+                        'rounded-lg px-3 py-2 text-xs font-semibold transition',
+                        resolutionFilter === option.value
+                          ? 'bg-slate-950 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
+                      )}
+                    >
+                      {option.label} {resolutionCounts[option.value]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {showDynamicFilters && (
+              <div>
+                <p className="text-xs font-semibold text-slate-500">动态范围</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {visibleDynamicFilters.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => setDynamicFilter(option.value)}
+                      className={cn(
+                        'rounded-lg px-3 py-2 text-xs font-semibold transition',
+                        dynamicFilter === option.value
+                          ? 'bg-slate-950 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
+                      )}
+                    >
+                      {option.label} {dynamicCounts[option.value]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-          <div>
-            <p className="text-xs font-semibold text-slate-500">动态范围</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {DYNAMIC_FILTERS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setDynamicFilter(option.value)}
-                  className={cn(
-                    'rounded-lg px-3 py-2 text-xs font-semibold transition',
-                    dynamicFilter === option.value
-                      ? 'bg-slate-950 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
-                  )}
-                >
-                  {option.label} {dynamicCounts[option.value]}
-                </button>
-              ))}
-            </div>
+          <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-500">
+            <span>共 {loadState.items.length} 个资源</span>
+            {(resolutionFilter !== 'all' || dynamicFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setResolutionFilter('all')
+                  setDynamicFilter('all')
+                }}
+                className="font-semibold text-slate-700 hover:text-slate-950"
+              >
+                重置筛选
+              </button>
+            )}
           </div>
-        </div>
-        <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-500">
-          <span>共 {loadState.items.length} 个资源</span>
-          <button
-            type="button"
-            onClick={() => {
-              setResolutionFilter('all')
-              setDynamicFilter('all')
-            }}
-            className="font-semibold text-slate-700 hover:text-slate-950"
-          >
-            重置筛选
-          </button>
-        </div>
-      </section>
+        </section>
+      )}
 
       {(retryContextState.context?.task_type === 'ANIME' || pageState.bgmOperation) && <ReleaseComparisonProgress key={`${seasonNumber}:${loadState.comparison?.id ?? ''}`} comparison={loadState.comparison} items={loadState.items} disabled={loadState.status === 'loading' || submitState.keys.length > 0} onUpdate={(data) => setLoadState(current => current.comparison?.id === data.comparison?.id ? { ...current, ...data } : current)} />}
 
@@ -855,13 +995,27 @@ export function ResourcePublishPage() {
           <p className="mt-2 text-sm text-slate-500">{loadState.message}</p>
         </div>
       ) : retryContextState.context?.task_type !== 'ANIME' && !pageState.bgmOperation ? (
-        <ReleasePicker tmdb={item.tmdb_id} anime={isAnimeSeason} key={loadState.comparison?.id ?? seasonNumber} items={filteredItems} aliases={loadState.query.split(' / ')}
+        <ReleasePicker
+          tmdb={item.tmdb_id}
+          anime={isAnimeSeason}
+          key={loadState.comparison?.id ?? seasonNumber}
+          items={filteredItems}
+          aliases={loadState.query.split(' / ')}
           comparison={loadState.comparison}
           onUpdate={data => setLoadState(current => current.comparison?.id === data.comparison?.id ? { ...current, ...data } : current)}
-          title={item.title} original={item.original_title} season={mediaType === 'series' ? seasonNumber : null}
-          busy={submitState.keys.length > 0} error={submitState.failedRef && submitState.message ? { ref: submitState.failedRef, message: submitState.message } : null}
-          retry={!!retryContextState.context} retryEpisodes={retryContextState.context?.selected_episodes}
-          onSubmit={(release, matches, parts) => void handleSubmit(release, release.download_ref, matches, parts)} />
+          title={item.title}
+          original={item.original_title}
+          season={mediaType === 'series' ? seasonNumber : null}
+          preferredQuality={pageState.qualityTag}
+          versions={presenceVersions}
+          replacementVersion={presenceReplacementVersion}
+          disabled={presenceBlocked}
+          busy={submitState.keys.length > 0}
+          error={submitState.failedRef && submitState.message ? { ref: submitState.failedRef, message: submitState.message } : null}
+          retry={!!retryContextState.context}
+          retryEpisodes={retryContextState.context?.selected_episodes}
+          onSubmit={(release, matches, parts, replacementVersion) => void handleSubmit(release, release.download_ref, matches, parts, replacementVersion)}
+        />
       ) : filteredItems.length === 0 ? (
         <div className="rounded-lg bg-white px-8 py-14 text-center">
           <Database className="mx-auto h-8 w-8 text-slate-300" />

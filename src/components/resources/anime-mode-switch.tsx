@@ -26,7 +26,7 @@ export function AnimeModeSwitch({
       role="tablist"
       aria-label="动漫处理模式"
       className={cn(
-        'inline-flex items-center gap-1 rounded-[18px] border border-slate-200/80 bg-white p-1 shadow-[0_8px_24px_rgba(15,23,42,0.04)]',
+        'inline-flex items-center gap-0.5 rounded-xl border border-slate-200/80 bg-slate-100/90 p-1',
         className,
       )}
     >
@@ -41,10 +41,10 @@ export function AnimeModeSwitch({
             aria-selected={isActive}
             onClick={() => onChange(option.value)}
             className={cn(
-              'min-w-[112px] rounded-[14px] px-4 py-2 text-center text-sm font-medium transition-colors',
+              'min-h-[34px] rounded-[9px] px-3 py-1.5 text-center text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500',
               isActive
-                ? 'bg-slate-950 text-white shadow-[0_6px_18px_rgba(15,23,42,0.12)]'
-                : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900',
+                ? 'bg-slate-950 font-semibold text-white shadow-[0_2px_8px_rgba(15,23,42,0.12)]'
+                : 'font-medium text-slate-500 hover:text-slate-900',
             )}
           >
             {option.label}

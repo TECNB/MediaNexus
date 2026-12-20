@@ -15,6 +15,7 @@ export type ResourceSearchHistoryEntry = {
   source: ResourceReleaseSource
   category: ResourceSearchHistoryCategory
   animeMode: ResourceSearchHistoryAnimeMode | null
+  seasonNumber: number | null
   searchedAt: number
 }
 
@@ -23,6 +24,7 @@ type AddResourceSearchHistoryInput = {
   source: ResourceReleaseSource
   category: ResourceSearchHistoryCategory
   animeMode?: ResourceSearchHistoryAnimeMode | null
+  seasonNumber?: number | null
 }
 
 const RESOURCE_SEARCH_HISTORY_STORAGE_PREFIX =
@@ -63,6 +65,26 @@ function normalizeAnimeMode(
   return animeMode ?? 'season-ingest'
 }
 
+function normalizeSeasonNumber(
+  category: ResourceSearchHistoryCategory,
+  animeMode: ResourceSearchHistoryAnimeMode | null,
+  seasonNumber: unknown,
+) {
+  if (category === 'movie' || animeMode === 'follow-subscription') {
+    return null
+  }
+
+  if (
+    typeof seasonNumber === 'number' &&
+    Number.isInteger(seasonNumber) &&
+    seasonNumber > 0
+  ) {
+    return seasonNumber
+  }
+
+  return null
+}
+
 function getStorageKey(userId: number) {
   return `${RESOURCE_SEARCH_HISTORY_STORAGE_PREFIX}.user.${userId}`
 }
@@ -80,6 +102,28 @@ function getLocalStorage() {
 }
 
 function getEntryIdentity(entry: {
+  keyword: string
+  source: ResourceReleaseSource
+  category: ResourceSearchHistoryCategory
+  animeMode?: ResourceSearchHistoryAnimeMode | null
+  seasonNumber?: number | null
+}) {
+  const animeMode = normalizeAnimeMode(entry.category, entry.animeMode)
+  const seasonNumber = normalizeSeasonNumber(
+    entry.category,
+    animeMode,
+    entry.seasonNumber,
+  )
+  return JSON.stringify([
+    entry.category,
+    entry.source,
+    animeMode,
+    normalizeKeyword(entry.keyword),
+    seasonNumber,
+  ])
+}
+
+function getEntryBaseIdentity(entry: {
   keyword: string
   source: ResourceReleaseSource
   category: ResourceSearchHistoryCategory
@@ -119,12 +163,18 @@ function parseEntry(value: unknown): ResourceSearchHistoryEntry | null {
       ? candidate.searchedAt
       : 0
   const source = isSource(candidate.source) ? candidate.source : 'prowlarr'
+  const seasonNumber = normalizeSeasonNumber(
+    candidate.category,
+    animeMode,
+    candidate.seasonNumber,
+  )
 
   return {
     keyword,
     source,
     category: candidate.category,
     animeMode,
+    seasonNumber,
     searchedAt,
   }
 }
@@ -202,19 +252,38 @@ export function addResourceSearchHistory(
     return readResourceSearchHistory(userId)
   }
 
+  const animeMode = normalizeAnimeMode(input.category, input.animeMode)
+  const seasonNumber = normalizeSeasonNumber(
+    input.category,
+    animeMode,
+    input.seasonNumber,
+  )
   const entry: ResourceSearchHistoryEntry = {
     keyword,
     source: input.source,
     category: input.category,
-    animeMode: normalizeAnimeMode(input.category, input.animeMode),
+    animeMode,
+    seasonNumber,
     searchedAt: Date.now(),
   }
   const identity = getEntryIdentity(entry)
+  const baseIdentity = getEntryBaseIdentity(entry)
   const nextEntries = [
     entry,
-    ...readResourceSearchHistory(userId).filter(
-      (currentEntry) => getEntryIdentity(currentEntry) !== identity,
-    ),
+    ...readResourceSearchHistory(userId).filter((currentEntry) => {
+      if (getEntryIdentity(currentEntry) === identity) {
+        return false
+      }
+      // Upgrade an initial season-less search entry when a concrete season is selected.
+      if (
+        seasonNumber !== null &&
+        currentEntry.seasonNumber === null &&
+        getEntryBaseIdentity(currentEntry) === baseIdentity
+      ) {
+        return false
+      }
+      return true
+    }),
   ].slice(0, RESOURCE_SEARCH_HISTORY_LIMIT)
 
   writeResourceSearchHistory(userId, nextEntries)

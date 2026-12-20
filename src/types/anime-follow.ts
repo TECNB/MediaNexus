@@ -19,6 +19,33 @@ export type AnimeFollowSearchResult = {
   total: number
 }
 
+export type AnimeFollowAnalysisSample = {
+  episode: number
+  air_date: string | null
+  published_date: string | null
+  bytes: number | null
+  delay_days: number | null
+}
+
+export type AnimeFollowAnalysisItem = {
+  candidate_ref: string
+  recommended: boolean
+  aired_episode: number | null
+  total_episodes: number | null
+  ended: boolean | null
+  published_episode: number | null
+  coverage_count: number | null
+  median_bytes: number | null
+  estimated_mbps: number | null
+  median_delay_days: number | null
+  reason: string | null
+  samples: AnimeFollowAnalysisSample[]
+}
+
+export type AnimeFollowAnalysisResult = {
+  items: AnimeFollowAnalysisItem[]
+}
+
 export type AnimeFollowSubscriptionResult = {
   status: 'added' | 'exists'
   rule_id: number | null

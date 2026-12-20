@@ -1,8 +1,8 @@
 .release-picker * { box-sizing: border-box }
 .release-picker { margin: 0; color: hsl(var(--foreground)); font-size: 14px; line-height: 1.55; font-variant-numeric: tabular-nums }
-.release-picker button, .release-picker select { cursor: pointer; font: inherit; color: inherit; border: 0; background: none; padding: 0 }
-.release-picker button:hover { opacity: .76 }
-.release-picker button:disabled { cursor: default; opacity: .52 }
+.release-picker button:not([role="combobox"]), .release-picker select { cursor: pointer; font: inherit; color: inherit; border: 0; background: none; padding: 0 }
+.release-picker button:not([role="combobox"]):hover { opacity: .76 }
+.release-picker button:not([role="combobox"]):disabled { cursor: default; opacity: .52 }
 .release-picker h1, .release-picker h2, .release-picker p { margin: 0 }
 .release-picker h1 { font-size: 23px; letter-spacing: -.7px }
 .release-picker h2 { font-size: 16px }
@@ -14,9 +14,9 @@
 .release-picker header .sub { margin-top: 4px; font-size: 13px }
 .release-picker svg { width: 16px; height: 16px; vertical-align: -3px; flex: none }
 .release-picker .filters { padding: 0 0 14px; gap: 4px }
-.release-picker .filters button, .release-picker select, .release-picker .btn { font-size: 12px; font-weight: 550; padding: 7px 11px; border-radius: 9px }
+.release-picker .filters button:not([role="combobox"]), .release-picker select, .release-picker .btn { font-size: 12px; font-weight: 550; padding: 7px 11px; border-radius: 9px }
 .release-picker .filters button.on, .release-picker .btn { color: #fff; background: #101c33 }
-.release-picker .filters button:not(.on):hover, .release-picker .soft, .release-picker .tag, .release-picker select { background: hsl(var(--secondary)) }
+.release-picker .filters button:not(.on):not([role="combobox"]):hover, .release-picker .soft, .release-picker .tag, .release-picker select { background: hsl(var(--secondary)) }
 .release-picker select { max-width: 100%; border: 1px solid hsl(var(--border)) }
 .release-picker article, .release-picker .panel { border: 1px solid hsl(var(--border)); border-radius: 16px; padding: 16px 18px; margin-bottom: 12px; background: hsl(var(--card)); box-shadow: 0 2px 4px #20314c05 }
 .release-picker .tag, .release-picker .quality, .release-picker .status { display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; padding: 3px 7px; font-size: 12px; font-weight: 550; white-space: nowrap }
@@ -46,7 +46,7 @@
 .release-picker .num { font-size: 16px }
 .release-picker .row, .release-picker .line, .release-picker .act { gap: 5px }
 .release-picker .tag, .release-picker .quality, .release-picker .status { font-size: 11px; padding: 3px 5px }
-.release-picker .filters button, .release-picker select { padding: 7px 6px; font-size: 12px }
+.release-picker .filters button:not([role="combobox"]), .release-picker select { padding: 7px 6px; font-size: 12px }
 .release-picker .btn { padding: 7px 10px }
 .release-picker .foot .row { flex-wrap: wrap }
 .release-picker .bars { gap: 2px }
@@ -194,3 +194,55 @@
 .release-picker .filesBox .end { justify-content: flex-end; margin-top: 12px }
 .release-picker .foot { flex-wrap: wrap }
 .release-picker .foot .status { white-space: normal; overflow-wrap: anywhere; max-width: 100% }
+
+/* V8 independent Add / Replace version cards */
+.release-picker .versions { margin: 0 0 14px; padding: 14px; border: 1px solid hsl(var(--border)); border-radius: 14px; background: hsl(var(--card)) }
+.release-picker .versions h3 { font-size: 13px; font-weight: 600; margin: 0 0 10px }
+.release-picker .intents { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.release-picker .versions button.intent, .release-picker .old-versions button { border: 1px solid hsl(var(--border)); display: flex; align-items: center; gap: 10px; text-align: left; padding: 11px 12px; border-radius: 12px; background: hsl(var(--card)); color: hsl(var(--foreground)); transition: border-color .15s, background .15s }
+.release-picker .versions button.intent:hover, .release-picker .old-versions button:hover { opacity: 1; border-color: #94a3b8 }
+.release-picker .versions button[aria-pressed="true"] { background: hsl(var(--secondary)); border-color: hsl(var(--foreground)); box-shadow: inset 0 0 0 .5px hsl(var(--foreground)) }
+.release-picker .versions .intent-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 9px; background: hsl(var(--secondary)); flex: none }
+.release-picker .versions button[aria-pressed="true"] .intent-icon { background: hsl(var(--foreground)); color: hsl(var(--background)) }
+.release-picker .versions small { display: block; margin-top: 2px; font-size: 12px }
+.release-picker .versions i { flex: none; width: 15px; height: 15px; border: 1.5px solid #cbd5e1; border-radius: 50%; background: hsl(var(--card)) }
+.release-picker .versions .intent i { margin-left: auto }
+.release-picker .versions button[aria-pressed="true"] i { border: 5px solid hsl(var(--foreground)) }
+.release-picker .old-versions { margin-top: 12px; font-size: 12px }
+.release-picker .old-versions > b { display: block; margin-bottom: 6px }
+.release-picker .old-versions button { width: 100%; margin-top: 6px; padding: 9px 11px }
+.release-picker .old-version-text { min-width: 0; overflow-wrap: anywhere }
+.release-picker .version-note { margin-top: 10px; font-size: 12px; color: hsl(var(--muted-foreground)) }
+
+/* V8 pinned recommendation card */
+.release-picker .rec-card { margin: 0 0 14px; padding: 14px 16px; border-radius: 14px; border: 1px solid #bfdbfe; background: linear-gradient(120deg, #eff6ff, #f8fafc) }
+.release-picker .rec-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px }
+.release-picker .rec-head .best-label { margin-right: 0 }
+.release-picker .rec-fallback { display: inline-flex; align-items: center; border-radius: 6px; padding: 3px 7px; font-size: 12px; font-weight: 550; background: #fff2dc; color: #995509 }
+.release-picker .rec-title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; margin: 0 0 4px }
+.release-picker .rec-sub { font-size: 12px; color: hsl(var(--muted-foreground)); margin: 0 0 10px }
+.release-picker .rec-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid #dbeafe }
+
+/* Partial failure weakened state */
+.release-progress.partial { background: #f8fafc; color: #475569; border: 1px solid #e2e8f0 }
+.release-progress .progress-actions { display: inline-flex; align-items: center; gap: 12px }
+
+/* Locked confirm modal */
+.release-picker dialog .close { font-size: 12px; padding: 4px 9px; border-radius: 8px; background: hsl(var(--secondary)) }
+.release-picker .confirm-notice { margin: 10px 0; padding: 9px 11px; border-radius: 10px; background: #edf4ff; color: #285bc0; font-size: 12px }
+.release-picker .confirm-box { margin: 12px 0; padding: 10px 12px; border-radius: 12px; background: hsl(var(--secondary)); border: 1px solid hsl(var(--border)); font-size: 12.5px }
+.release-picker .confirm-row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px dashed hsl(var(--border)) }
+.release-picker .confirm-row:last-child { border-bottom: 0 }
+.release-picker .confirm-row > span { color: hsl(var(--muted-foreground)); flex: none }
+.release-picker .confirm-row > strong { text-align: right; overflow-wrap: anywhere }
+.release-picker .confirm-row.diff-old > strong { color: #b45309 }
+.release-picker .confirm-row.diff-new > strong { color: #047857 }
+.release-picker .confirm-actions { justify-content: flex-end; margin-top: 14px }
+.release-picker .btn.secondary { background: transparent; color: inherit; border: 1px solid hsl(var(--border)) }
+
+@media(max-width:540px){
+  .release-picker .versions .intent-icon { display: none }
+  .release-picker .intents { gap: 6px }
+  .release-picker .versions button.intent { padding: 9px 10px; gap: 6px; font-size: 13px }
+  .release-picker .rec-card { padding: 12px }
+}

@@ -43,7 +43,7 @@ export function CategorySwitch({
       role="tablist"
       aria-label="资源分类"
       className={cn(
-        'inline-flex items-center gap-1 rounded-[20px] border border-slate-200/80 bg-slate-100/90 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]',
+        'inline-flex items-center gap-0.5 rounded-xl border border-slate-200/80 bg-slate-100/90 p-1',
         className,
       )}
     >
@@ -58,10 +58,10 @@ export function CategorySwitch({
             aria-selected={isActive}
             onClick={() => onChange(option.value)}
             className={cn(
-              'min-h-[44px] min-w-[72px] rounded-[16px] px-3 py-2 text-sm font-medium text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 sm:min-w-[92px] sm:px-5',
+              'min-h-[34px] rounded-[9px] px-3.5 py-1.5 text-[13px] text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500',
               isActive
-                ? 'bg-white text-slate-950 shadow-[0_6px_18px_rgba(15,23,42,0.08)]'
-                : 'text-slate-500 hover:text-slate-900',
+                ? 'bg-white font-semibold text-slate-950 shadow-[0_2px_8px_rgba(15,23,42,0.07)]'
+                : 'font-medium text-slate-500 hover:text-slate-900',
             )}
           >
             {option.label}

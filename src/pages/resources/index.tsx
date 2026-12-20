@@ -1,8 +1,6 @@
-import { ReleasePicker } from '@/components/resources/release-picker'
-import type { EpisodeMatches, ReleasePart } from '@/types/resources'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, Clock3, RefreshCw } from 'lucide-react'
+import { ArrowRight, ArrowUpDown, Clock3, ExternalLink, RefreshCw } from 'lucide-react'
 
 import { PageContainer } from '@/components/layout/page-container'
 import { AnimeFollowSearch } from '@/components/resources/anime-follow-search'
@@ -19,28 +17,38 @@ import {
   type MediaCardAddStatus,
   type MediaCardSeasonStatus,
 } from '@/components/resources/media-card'
+import { ReleasePicker } from '@/components/resources/release-picker'
+import { ReleaseSourceSwitch } from '@/components/resources/release-source-switch'
 import { SearchBar } from '@/components/resources/search-bar'
 import { SearchHistory } from '@/components/resources/search-history'
-import { ReleaseSourceSwitch } from '@/components/resources/release-source-switch'
+import { SelectControl } from '@/components/ui/form-control'
 import {
   listMovieMagnetIngestTasks,
   listSeriesMagnetIngestTasks,
 } from '@/lib/api/magnet-ingest'
 import {
+  checkMediaLibraryPresence,
   createMovieReleaseOpenListIngest,
   createSeriesReleaseOpenListIngest,
-  submitSeriesParts,
-  checkMediaLibraryPresence,
+  firstReleaseBatch,
   getSeriesSeasons,
   isRequestCanceledError,
-  firstReleaseBatch,
-  searchMovieReleases,
-  searchSeriesReleases,
   refreshMovieReleases,
   refreshSeriesReleases,
+  searchMovieReleases,
   searchMovies,
   searchSeries,
+  searchSeriesReleases,
+  submitSeriesParts,
 } from '@/lib/api/resources'
+import {
+  buildPresenceKey,
+  canAuthorizeReplacement,
+  createPresenceQueue,
+  resolvePresenceState,
+  type MediaCardPresenceState,
+  type MediaLibraryPresenceManualCategory,
+} from '@/lib/resource-presence-queue'
 import {
   addResourceSearchHistory,
   clearResourceSearchHistory,
@@ -48,6 +56,12 @@ import {
   removeResourceSearchHistoryEntry,
   type ResourceSearchHistoryEntry,
 } from '@/lib/resource-search-history'
+import {
+  isYearMatched,
+  parseResourceSearchQuery,
+  sortResourceSearchItems,
+  type ResourceSearchSort,
+} from '@/lib/resource-search-query'
 import { useAuth } from '@/lib/use-auth'
 import { formatElapsedMessage, useElapsedNow } from '@/lib/use-elapsed-time'
 import type {
@@ -56,10 +70,12 @@ import type {
   SeriesMagnetIngestTask,
 } from '@/types/magnet-ingest'
 import type {
-  OpenListQualityTag,
+  EpisodeMatches,
   MediaLibraryPresenceData,
+  OpenListQualityTag,
   ProwlarrRelease,
   ReleaseComparison,
+  ReleasePart,
   ResourcePublishPageState,
   ResourceReleaseSource,
   SearchableResourceItem,
@@ -89,7 +105,6 @@ type SeriesSeasonLoadState = {
   status: MediaCardSeasonStatus
   message: string | null
 }
-
 
 type RecentIngestSummary = {
   taskId: string
@@ -126,6 +141,7 @@ type AutoReleaseConfirmation = {
 
 const OPENLIST_QUALITY_TAGS: OpenListQualityTag[] = ['2160p', '1080p', '720p']
 const DEFAULT_QUALITY_TAG: OpenListQualityTag = '2160p'
+const DEFAULT_ANIME_RESOURCE_MODE: AnimeResourceMode = 'season-ingest'
 
 const taskStatusCopy: Record<MagnetIngestTaskStatus, string> = {
   PENDING: '等待中',
@@ -155,33 +171,33 @@ const searchableCategoryCopy: Record<
   ResourceSearchCopy
 > = {
   movie: {
-    placeholder: '搜索电影名称…',
-    idleTitle: '输入电影名称开始搜索',
-    idleDescription: '选择电影后可直接通过 OpenList 创建入库任务。',
+    placeholder: '输入片名，可加空格和年份（如：我爱你 2011）',
+    idleTitle: '输入片名开始搜索',
+    idleDescription: '支持直接输入片名与年份（如「我爱你 2011」）。',
     loadingTitle: '正在搜索电影…',
-    loadingDescription: '正在从资源索引服务获取最新搜索结果。',
+    loadingDescription: '正在获取搜索结果。',
     emptyTitle: '没有搜索结果',
-    emptyDescription: '换个电影名称试试，或检查关键词是否输入正确。',
+    emptyDescription: '请检查名称拼写，或尝试更换分类与关键词。',
     errorMessage: '电影搜索失败，请稍后重试。',
   },
   tv: {
-    placeholder: '搜索电视剧名称…',
-    idleTitle: '输入电视剧名称开始搜索',
-    idleDescription: '选择剧集季数和分辨率后可直接创建入库任务。',
+    placeholder: '输入剧名，可加空格和年份（如：鱿鱼游戏 2024）',
+    idleTitle: '输入剧名开始搜索',
+    idleDescription: '支持直接输入剧名与年份（如「鱿鱼游戏 2024」）。',
     loadingTitle: '正在搜索电视剧…',
-    loadingDescription: '正在从资源索引服务获取最新搜索结果。',
+    loadingDescription: '正在获取搜索结果。',
     emptyTitle: '没有搜索结果',
-    emptyDescription: '换个电视剧名称试试，或检查关键词是否输入正确。',
+    emptyDescription: '请检查名称拼写，或尝试更换分类与关键词。',
     errorMessage: '电视剧搜索失败，请稍后重试。',
   },
   variety: {
-    placeholder: '搜索综艺名称…',
+    placeholder: '输入综艺名称…',
     idleTitle: '输入综艺名称开始搜索',
-    idleDescription: '选择目标季数后可搜索 Quark 分享并创建 QAS 入库任务。',
+    idleDescription: '选择目标季数后可搜索夸克分享并预览入库。',
     loadingTitle: '正在搜索综艺…',
-    loadingDescription: '正在从媒体目录服务获取综艺结果。',
+    loadingDescription: '正在获取综艺目录结果。',
     emptyTitle: '没有搜索结果',
-    emptyDescription: '换个综艺名称试试，或检查关键词是否输入正确。',
+    emptyDescription: '请检查名称拼写，或尝试更换关键词。',
     errorMessage: '综艺搜索失败，请稍后重试。',
   },
 }
@@ -189,33 +205,30 @@ const searchableCategoryCopy: Record<
 const animeResourceModeCopy: Record<
   AnimeResourceMode,
   {
-    description: string
     search: ResourceSearchCopy
   }
 > = {
   'season-ingest': {
-    description: '选择季度和清晰度，自动匹配或手动选择发布资源。',
     search: {
-      placeholder: '搜索动漫名称…',
-      idleTitle: '输入动漫名称开始搜索',
+      placeholder: '输入动漫名，可加空格和年份（如：间谍过家家 2025）',
+      idleTitle: '输入动漫名开始搜索',
       idleDescription: '选择季度和清晰度后可创建整季入库任务。',
       loadingTitle: '正在搜索动漫…',
-      loadingDescription: '正在获取可入库的动漫目录结果。',
+      loadingDescription: '正在获取动漫目录结果。',
       emptyTitle: '没有搜索结果',
-      emptyDescription: '换个动漫名称试试，或检查关键词是否输入正确。',
+      emptyDescription: '请检查名称拼写，或尝试更换关键词。',
       errorMessage: '动漫搜索失败，请稍后重试。',
     },
   },
   'follow-subscription': {
-    description: '搜索番剧，筛选发布版本并创建追番订阅。',
     search: {
-      placeholder: '搜索动漫名称…',
-      idleTitle: '输入动漫名称开始搜索',
+      placeholder: '搜索番剧名称…',
+      idleTitle: '输入动漫名开始搜索',
       idleDescription: '选择发布版本，确认后创建追番订阅。',
       loadingTitle: '正在搜索动漫…',
-      loadingDescription: '正在获取 Mikan 搜索结果。',
+      loadingDescription: '正在获取番剧结果。',
       emptyTitle: '没有搜索结果',
-      emptyDescription: '换个动漫名称试试，或检查关键词是否输入正确。',
+      emptyDescription: '请检查名称拼写，或尝试更换关键词。',
       errorMessage: '动漫搜索失败，请稍后重试。',
     },
   },
@@ -223,7 +236,7 @@ const animeResourceModeCopy: Record<
 
 const quarkAnimeSearchCopy: ResourceSearchCopy = {
   ...animeResourceModeCopy['season-ingest'].search,
-  idleDescription: '选择目标季度后可搜索 Quark 分享并预览入库。',
+  idleDescription: '选择目标季度后可搜索夸克分享并预览入库。',
 }
 
 const categorySearchHandlers: Record<
@@ -234,10 +247,6 @@ const categorySearchHandlers: Record<
   tv: async (term, signal) => searchSeries(term, signal),
   variety: async (term, signal) => searchSeries(term, signal),
 }
-
-
-const DEFAULT_ANIME_RESOURCE_MODE: AnimeResourceMode = 'season-ingest'
-
 
 function isSeriesSearchItem(
   item: SearchableResourceItem,
@@ -264,6 +273,13 @@ function getMediaIngestKey(item: SearchableResourceItem) {
     : getMovieIngestKey(item)
 }
 
+function getManualCategory(
+  activeCategory: ResourceCategoryValue,
+): MediaLibraryPresenceManualCategory {
+  if (activeCategory === 'movie') return 'MOVIE'
+  if (activeCategory === 'anime') return 'ANIME'
+  return 'TV'
+}
 
 function getTaskRoute(mediaType: RecentIngestMediaType, taskId: string) {
   return `/tasks/${mediaType}/${encodeURIComponent(taskId)}`
@@ -381,6 +397,14 @@ function pickLatestRecentTask(items: RecentIngestSummary[]) {
     )[0]
 }
 
+function getRecentTaskDotClass(status: MagnetIngestTaskStatus) {
+  if (status === 'SUCCEEDED') return 'bg-emerald-500'
+  if (status === 'FAILED' || status === 'INTERRUPTED' || status === 'CANCELLED') {
+    return 'bg-rose-500'
+  }
+  return 'bg-blue-600'
+}
+
 function EmptyState({
   title,
   description,
@@ -389,9 +413,9 @@ function EmptyState({
   description: string
 }) {
   return (
-    <div className="mx-auto max-w-xl rounded-[28px] bg-white px-8 py-14 text-center shadow-[0_18px_40px_rgba(15,23,42,0.035)]">
-      <p className="text-lg font-semibold text-slate-900">{title}</p>
-      <p className="mt-2 text-sm text-slate-500">{description}</p>
+    <div className="mx-auto max-w-lg rounded-[22px] border border-slate-200/70 bg-white px-6 py-10 text-center shadow-[0_10px_28px_rgba(15,23,42,0.035)]">
+      <p className="text-[17px] font-semibold text-slate-900">{title}</p>
+      <p className="mt-1.5 text-sm text-slate-500">{description}</p>
     </div>
   )
 }
@@ -400,18 +424,23 @@ export function ResourceSearchPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const userId = user?.id ?? null
-  const canUseAnimeSubscriptions = user?.role === 'ADMIN'
+  const isAdmin = user?.role === 'ADMIN'
+  const canUseAnimeSubscriptions = isAdmin
   const [releaseSource, setReleaseSource] =
     useState<ResourceReleaseSource>('prowlarr')
   const [category, setCategory] = useState<ResourceCategoryValue>('movie')
   const [animeResourceMode, setAnimeResourceMode] =
     useState<AnimeResourceMode>(DEFAULT_ANIME_RESOURCE_MODE)
   const [searchText, setSearchText] = useState('')
-  const [animeFollowRequest, setAnimeFollowRequest] = useState<{ term: string; id: number } | null>(null)
+  const [animeFollowRequest, setAnimeFollowRequest] = useState<{
+    term: string
+    id: number
+  } | null>(null)
   const [searchHistory, setSearchHistory] = useState<
     ResourceSearchHistoryEntry[]
   >([])
   const [submittedTerm, setSubmittedTerm] = useState('')
+  const [sortBy, setSortBy] = useState<ResourceSearchSort>('relevance')
   const [searchState, setSearchState] = useState<ResourceSearchState>(
     createInitialSearchState,
   )
@@ -430,17 +459,27 @@ export function ResourceSearchPage() {
   const [seriesSeasonLoadStates, setSeriesSeasonLoadStates] = useState<
     Record<string, SeriesSeasonLoadState>
   >({})
+  const [presenceByKey, setPresenceByKey] = useState<
+    Record<string, MediaCardPresenceState>
+  >({})
   const [recentIngestState, setRecentIngestState] = useState<RecentIngestState>({
     status: 'idle',
     item: null,
     message: null,
   })
-  const [matchesByKey, setMatchesByKey] = useState<Record<string, AutoReleaseConfirmation>>({})
+  const [matchesByKey, setMatchesByKey] = useState<
+    Record<string, AutoReleaseConfirmation>
+  >({})
   const [openMatchKey, setOpenMatchKey] = useState<string | null>(null)
-  const autoReleaseConfirmation = openMatchKey ? matchesByKey[openMatchKey] : null
+  const autoReleaseConfirmation = openMatchKey
+    ? matchesByKey[openMatchKey]
+    : null
 
-  function updateMatch(key: string, change: (match: AutoReleaseConfirmation) => AutoReleaseConfirmation) {
-    setMatchesByKey(previous => {
+  function updateMatch(
+    key: string,
+    change: (match: AutoReleaseConfirmation) => AutoReleaseConfirmation,
+  ) {
+    setMatchesByKey((previous) => {
       const match = previous[key]
       if (!match) return previous
       const next = change(match)
@@ -452,8 +491,8 @@ export function ResourceSearchPage() {
     recommendationControllersRef.current.get(key)?.abort()
     recommendationControllersRef.current.delete(key)
     activeMediaIngestKeysRef.current.delete(key)
-    setOpenMatchKey(current => current === key ? null : current)
-    setMatchesByKey(previous => {
+    setOpenMatchKey((current) => (current === key ? null : current))
+    setMatchesByKey((previous) => {
       if (!previous[key]) return previous
       const next = { ...previous }
       delete next[key]
@@ -466,28 +505,86 @@ export function ResourceSearchPage() {
   const latestRequestIdRef = useRef(0)
   const recentIngestRequestIdRef = useRef(0)
   const historyRestoredContextRef = useRef<string | null>(null)
+  const preferredSeasonNumberRef = useRef<number | null>(null)
   const activeRequestControllerRef = useRef<AbortController | null>(null)
   const recommendationControllersRef = useRef(new Map<string, AbortController>())
   const seriesSeasonsControllerRef = useRef<AbortController | null>(null)
   const activeMediaIngestKeysRef = useRef<Set<string>>(new Set())
 
+  const presenceQueueRef = useRef<ReturnType<typeof createPresenceQueue> | null>(
+    null,
+  )
+  if (!presenceQueueRef.current) {
+    presenceQueueRef.current = createPresenceQueue({
+      fetcher: checkMediaLibraryPresence,
+      isCanceled: isRequestCanceledError,
+      onStateChange: (key, state) => {
+        setPresenceByKey((previous) => ({
+          ...previous,
+          [key]: state,
+        }))
+      },
+    })
+  }
+
+  const enqueueItemPresence = useCallback(
+    (
+      item: SearchableResourceItem,
+      activeCategory: ResourceCategoryValue,
+      seasonNumber: number | null,
+      options?: { force?: boolean },
+    ) => {
+      const mediaType: RecentIngestMediaType = isSeriesSearchItem(item)
+        ? 'series'
+        : 'movie'
+      const manualCategory = getManualCategory(activeCategory)
+      const key = buildPresenceKey({
+        manualCategory,
+        mediaType,
+        tmdbId: item.tmdb_id,
+        seasonNumber: mediaType === 'series' ? seasonNumber : null,
+      })
+      if (!key) {
+        return
+      }
+
+      presenceQueueRef.current?.enqueue(
+        key,
+        {
+          manual_category: manualCategory,
+          media_type: mediaType,
+          tmdb_id: item.tmdb_id,
+          season_number: mediaType === 'series' ? seasonNumber : null,
+        },
+        options,
+      )
+    },
+    [],
+  )
+
   const resetSearchSession = useCallback(() => {
     latestRequestIdRef.current += 1
-    recommendationControllersRef.current.forEach(controller => controller.abort())
+    recommendationControllersRef.current.forEach((controller) =>
+      controller.abort(),
+    )
     recommendationControllersRef.current.clear()
     activeRequestControllerRef.current?.abort()
     activeRequestControllerRef.current = null
     seriesSeasonsControllerRef.current?.abort()
     seriesSeasonsControllerRef.current = null
+    presenceQueueRef.current?.reset()
+    preferredSeasonNumberRef.current = null
     activeMediaIngestKeysRef.current.clear()
     setSearchState(createInitialSearchState())
     setSubmittedTerm('')
+    setSortBy('relevance')
     setAnimeFollowRequest(null)
     setMediaIngestStates({})
     setQualitySelections({})
     setSeriesSeasonSelections({})
     setSeriesSeasonOptions({})
     setSeriesSeasonLoadStates({})
+    setPresenceByKey({})
     setMatchesByKey({})
     setOpenMatchKey(null)
   }, [])
@@ -582,10 +679,12 @@ export function ResourceSearchPage() {
 
   useEffect(() => {
     const recommendationControllers = recommendationControllersRef.current
+    const presenceQueue = presenceQueueRef.current
     return () => {
-      recommendationControllers.forEach(controller => controller.abort())
+      recommendationControllers.forEach((controller) => controller.abort())
       activeRequestControllerRef.current?.abort()
       seriesSeasonsControllerRef.current?.abort()
+      presenceQueue?.reset()
     }
   }, [])
 
@@ -623,13 +722,30 @@ export function ResourceSearchPage() {
         : animeResourceModeCopy[animeResourceMode].search
       : searchableCategoryCopy[category]
   const isSearching = searchState.status === 'loading'
-  const isAnimeFollowMode = releaseSource === 'prowlarr' && category === 'anime' &&
-    animeResourceMode === 'follow-subscription' && canUseAnimeSubscriptions
+  const isAnimeFollowMode =
+    releaseSource === 'prowlarr' &&
+    category === 'anime' &&
+    animeResourceMode === 'follow-subscription' &&
+    canUseAnimeSubscriptions
   const activeSearchPlaceholder = activeCategoryCopy.placeholder
   const hasActiveTimedIngest = Object.values(mediaIngestStates).some(
     (state) => state.status === 'loading' && typeof state.startedAt === 'number',
   )
   const elapsedNow = useElapsedNow(hasActiveTimedIngest)
+
+  const parsedSubmittedQuery = useMemo(
+    () => parseResourceSearchQuery(submittedTerm),
+    [submittedTerm],
+  )
+
+  const sortedSearchItems = useMemo(
+    () =>
+      sortResourceSearchItems(searchState.items, {
+        sortBy,
+        targetYear: parsedSubmittedQuery.targetYear,
+      }),
+    [parsedSubmittedQuery.targetYear, searchState.items, sortBy],
+  )
 
   function handleSearchSubmit() {
     runResourceSearch(searchText, releaseSource, category, animeResourceMode)
@@ -638,14 +754,20 @@ export function ResourceSearchPage() {
   function requestAnimeFollowSearch(term: string) {
     const keyword = term.trim()
     if (!keyword || !canUseAnimeSubscriptions) return
-    setAnimeFollowRequest(current => ({ term: keyword, id: (current?.id ?? 0) + 1 }))
+    setAnimeFollowRequest((current) => ({
+      term: keyword,
+      id: (current?.id ?? 0) + 1,
+    }))
     if (userId !== null) {
-      setSearchHistory(addResourceSearchHistory(userId, {
-        keyword,
-        source: 'prowlarr',
-        category: 'anime',
-        animeMode: 'follow-subscription',
-      }))
+      setSearchHistory(
+        addResourceSearchHistory(userId, {
+          keyword,
+          source: 'prowlarr',
+          category: 'anime',
+          animeMode: 'follow-subscription',
+          seasonNumber: null,
+        }),
+      )
     }
   }
 
@@ -654,10 +776,20 @@ export function ResourceSearchPage() {
     activeReleaseSource: ResourceReleaseSource,
     activeCategory: ResourceCategoryValue,
     activeAnimeResourceMode: AnimeResourceMode,
+    options?: {
+      preferredSeasonNumber?: number | null
+    },
   ) {
-    if (activeReleaseSource === 'quark') activeAnimeResourceMode = DEFAULT_ANIME_RESOURCE_MODE
-    if (activeCategory === 'anime' && activeAnimeResourceMode === 'follow-subscription') {
-      if (activeReleaseSource === 'prowlarr') requestAnimeFollowSearch(searchValue)
+    if (activeReleaseSource === 'quark') {
+      activeAnimeResourceMode = DEFAULT_ANIME_RESOURCE_MODE
+    }
+    if (
+      activeCategory === 'anime' &&
+      activeAnimeResourceMode === 'follow-subscription'
+    ) {
+      if (activeReleaseSource === 'prowlarr') {
+        requestAnimeFollowSearch(searchValue)
+      }
       return
     }
     if (searchState.status === 'loading') {
@@ -677,18 +809,27 @@ export function ResourceSearchPage() {
     const keyword = searchValue.trim()
     latestRequestIdRef.current += 1
     const requestId = latestRequestIdRef.current
-    recommendationControllersRef.current.forEach(controller => controller.abort())
+    recommendationControllersRef.current.forEach((controller) =>
+      controller.abort(),
+    )
     recommendationControllersRef.current.clear()
 
     activeRequestControllerRef.current?.abort()
     activeRequestControllerRef.current = null
     seriesSeasonsControllerRef.current?.abort()
     seriesSeasonsControllerRef.current = null
+    presenceQueueRef.current?.reset()
 
     if (!keyword) {
       resetSearchSession()
       return
     }
+
+    const preferredSeason =
+      activeCategory === 'movie'
+        ? null
+        : options?.preferredSeasonNumber ?? null
+    preferredSeasonNumberRef.current = preferredSeason
 
     if (userId !== null) {
       setSearchHistory(
@@ -698,6 +839,7 @@ export function ResourceSearchPage() {
           category: activeCategory,
           animeMode:
             activeCategory === 'anime' ? activeAnimeResourceMode : null,
+          seasonNumber: preferredSeason,
         }),
       )
     }
@@ -707,11 +849,13 @@ export function ResourceSearchPage() {
     seriesSeasonsControllerRef.current = null
 
     activeMediaIngestKeysRef.current.clear()
+    setSortBy('relevance')
     setMediaIngestStates({})
     setQualitySelections({})
     setSeriesSeasonSelections({})
     setSeriesSeasonOptions({})
     setSeriesSeasonLoadStates({})
+    setPresenceByKey({})
     setMatchesByKey({})
     setOpenMatchKey(null)
     setSearchState({
@@ -733,19 +877,29 @@ export function ResourceSearchPage() {
           errorMessage: null,
         })
 
+        if (items.length === 0) {
+          return
+        }
+
+        if (activeCategory === 'movie') {
+          items.forEach((item) => {
+            enqueueItemPresence(item, activeCategory, null)
+          })
+          return
+        }
+
         if (
-          (activeCategory === 'tv' ||
-            activeCategory === 'variety' ||
-            (activeCategory === 'anime' &&
-              activeAnimeResourceMode === 'season-ingest')) &&
-          items.length > 0
+          activeCategory === 'tv' ||
+          activeCategory === 'variety' ||
+          (activeCategory === 'anime' &&
+            activeAnimeResourceMode === 'season-ingest')
         ) {
           startSeriesSeasonSetup(
-            items.filter(
-              (item): item is SeriesSearchItem =>
-                isSeriesSearchItem(item),
+            items.filter((item): item is SeriesSearchItem =>
+              isSeriesSearchItem(item),
             ),
             requestId,
+            activeCategory,
             activeCategory === 'anime' ? 'ANIME' : 'SERIES',
           )
         }
@@ -789,7 +943,8 @@ export function ResourceSearchPage() {
         : DEFAULT_ANIME_RESOURCE_MODE
     const nextAnimeResourceMode =
       entry.source === 'quark' ||
-      (requestedAnimeResourceMode === 'follow-subscription' && !canUseAnimeSubscriptions)
+      (requestedAnimeResourceMode === 'follow-subscription' &&
+        !canUseAnimeSubscriptions)
         ? DEFAULT_ANIME_RESOURCE_MODE
         : requestedAnimeResourceMode
 
@@ -806,6 +961,7 @@ export function ResourceSearchPage() {
       entry.source,
       entry.category,
       nextAnimeResourceMode,
+      { preferredSeasonNumber: entry.seasonNumber },
     )
   }
 
@@ -877,11 +1033,32 @@ export function ResourceSearchPage() {
   ) {
     const itemKey = getMediaIngestKey(item)
     removeMatch(itemKey)
-    setMediaIngestStates(current => { const next = { ...current }; delete next[itemKey]; return next })
+    setMediaIngestStates((current) => {
+      const next = { ...current }
+      delete next[itemKey]
+      return next
+    })
     setSeriesSeasonSelections((currentSelections) => ({
       ...currentSelections,
       [getSeriesIngestKey(item)]: seasonNumber,
     }))
+
+    enqueueItemPresence(item, category, seasonNumber)
+
+    if (userId !== null && category !== 'movie') {
+      const historyKeyword = submittedTerm.trim() || item.title.trim()
+      if (historyKeyword) {
+        setSearchHistory(
+          addResourceSearchHistory(userId, {
+            keyword: historyKeyword,
+            source: releaseSource,
+            category,
+            animeMode: category === 'anime' ? animeResourceMode : null,
+            seasonNumber,
+          }),
+        )
+      }
+    }
   }
 
   function handleOpenListIngest(
@@ -895,9 +1072,10 @@ export function ResourceSearchPage() {
     const searchSessionId = latestRequestIdRef.current
 
     if (
-      !refresh && (activeMediaIngestKeysRef.current.has(itemKey) ||
-      currentIngestState?.status === 'loading' ||
-      currentIngestState?.status === 'success')
+      !refresh &&
+      (activeMediaIngestKeysRef.current.has(itemKey) ||
+        currentIngestState?.status === 'loading' ||
+        currentIngestState?.status === 'success')
     ) {
       return
     }
@@ -981,16 +1159,35 @@ export function ResourceSearchPage() {
               ),
             )
 
-    const presenceRequest = checkMediaLibraryPresence({
-      manual_category: mediaType === 'movie' ? 'MOVIE' : taskProductType === 'ANIME' ? 'ANIME' : 'TV',
-      media_type: mediaType,
-      tmdb_id: item.tmdb_id,
-      season_number: mediaType === 'series' ? seasonNumber : null,
-    }).catch(() => null)
+    const manualCategory: MediaLibraryPresenceManualCategory =
+      mediaType === 'movie'
+        ? 'MOVIE'
+        : taskProductType === 'ANIME'
+          ? 'ANIME'
+          : 'TV'
+    const presenceKey = buildPresenceKey({
+      manualCategory,
+      mediaType,
+      tmdbId: item.tmdb_id,
+      seasonNumber: mediaType === 'series' ? seasonNumber : null,
+    })
+
+    const presenceRequest = checkMediaLibraryPresence(
+      {
+        manual_category: manualCategory,
+        media_type: mediaType,
+        tmdb_id: item.tmdb_id,
+        season_number: mediaType === 'series' ? seasonNumber : null,
+      },
+      controller.signal,
+    ).catch(() => null)
 
     void firstReleaseBatch(releaseRequest, controller.signal)
       .then(({ items: releases, comparison, query }) => {
-        if (controller.signal.aborted || latestRequestIdRef.current !== searchSessionId) {
+        if (
+          controller.signal.aborted ||
+          latestRequestIdRef.current !== searchSessionId
+        ) {
           return
         }
 
@@ -998,7 +1195,7 @@ export function ResourceSearchPage() {
           ...currentStates,
           [itemKey]: {
             status: 'loading',
-            message: '请确认自动匹配的发布资源。',
+            message: '请确认匹配的发布资源。',
           },
         }))
         const match: AutoReleaseConfirmation = {
@@ -1015,17 +1212,40 @@ export function ResourceSearchPage() {
           checkingPresence: true,
           isSubmitting: false,
         }
-        setMatchesByKey(current => ({ ...current, [itemKey]: match }))
+        setMatchesByKey((current) => ({ ...current, [itemKey]: match }))
         // 同页多个首批结果可能同时返回，保留用户正在操作的弹窗。
-        setOpenMatchKey(current => current ?? itemKey)
-        void presenceRequest.then(libraryPresence => {
-          if (controller.signal.aborted) return
-          updateMatch(itemKey, current => current.comparison?.id === comparison?.id
-            ? { ...current, libraryPresence, checkingPresence: false } : current)
+        setOpenMatchKey((current) => current ?? itemKey)
+        void presenceRequest.then((libraryPresence) => {
+          if (
+            controller.signal.aborted ||
+            latestRequestIdRef.current !== searchSessionId
+          ) {
+            return
+          }
+          if (presenceKey) {
+            setPresenceByKey((previous) => ({
+              ...previous,
+              [presenceKey]: libraryPresence
+                ? resolvePresenceState(libraryPresence)
+                : {
+                    status: 'unknown',
+                    reason: '暂未确认是否已收录',
+                    data: null,
+                  },
+            }))
+          }
+          updateMatch(itemKey, (current) =>
+            current.comparison?.id === comparison?.id
+              ? { ...current, libraryPresence, checkingPresence: false }
+              : current,
+          )
         })
       })
       .catch((error) => {
-        if (controller.signal.aborted || latestRequestIdRef.current !== searchSessionId) {
+        if (
+          controller.signal.aborted ||
+          latestRequestIdRef.current !== searchSessionId
+        ) {
           return
         }
 
@@ -1050,11 +1270,16 @@ export function ResourceSearchPage() {
     const match = matchesByKey[itemKey]
     if (match?.isSubmitting) return
     const running = !match || match.comparison?.status === 'RUNNING'
-    if (running && !window.confirm('停止本次匹配？已找到的候选将被清除。')) return
+    if (running && !window.confirm('停止本次匹配？已找到的候选将被清除。')) {
+      return
+    }
     removeMatch(itemKey)
-    setMediaIngestStates(current => ({
+    setMediaIngestStates((current) => ({
       ...current,
-      [itemKey]: { status: 'idle', message: running ? '匹配已停止，未创建入库任务。' : null },
+      [itemKey]: {
+        status: 'idle',
+        message: running ? '匹配已停止，未创建入库任务。' : null,
+      },
     }))
   }
 
@@ -1067,12 +1292,33 @@ export function ResourceSearchPage() {
     handleOpenListIngest(item, qualityTag, seasonNumber, true)
   }
 
-  function handleConfirmAutoRelease(release: ProwlarrRelease, matches: EpisodeMatches, parts?: ReleasePart[], replacementVersion?: string) {
+  function handleConfirmAutoRelease(
+    release: ProwlarrRelease,
+    matches: EpisodeMatches,
+    parts?: ReleasePart[],
+    replacementVersion?: string,
+  ) {
     if (!autoReleaseConfirmation || autoReleaseConfirmation.isSubmitting) return
     const selection = autoReleaseConfirmation
-    if (selection.checkingPresence || selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled)) return
+    if (
+      selection.checkingPresence ||
+      selection.libraryPresence?.replacement_conflict ||
+      (selection.libraryPresence?.check_available &&
+        selection.libraryPresence?.exists &&
+        !selection.libraryPresence.manual_replacement_enabled)
+    ) {
+      return
+    }
+
+    // 未知库存不授权替换，只有明确核实已收录且允许替换时才透传 replacement_version。
+    const safeReplacementVersion = canAuthorizeReplacement(
+      selection.libraryPresence,
+    )
+      ? replacementVersion
+      : undefined
+
     const commonPayload = {
-      replacement_version: replacementVersion,
+      replacement_version: safeReplacementVersion,
       title: selection.item.title,
       original_title: selection.item.original_title,
       tmdb_id: selection.item.tmdb_id,
@@ -1091,24 +1337,35 @@ export function ResourceSearchPage() {
             ...commonPayload,
             year: selection.item.year as number,
           })
-        : parts ? submitSeriesParts({
-            replacement_version: replacementVersion,
-            title: selection.item.title, original_title: selection.item.original_title, tmdb_id: selection.item.tmdb_id,
-            season_number: selection.seasonNumber!, task_product_type: selection.taskProductType ?? 'SERIES',
-          }, parts)
-        : createSeriesReleaseOpenListIngest({
-            ...commonPayload,
-            season_number: selection.seasonNumber ?? 1,
-            episode_matches: matches,
-            task_product_type: selection.taskProductType ?? 'SERIES',
-          })
+        : parts
+          ? submitSeriesParts(
+              {
+                replacement_version: safeReplacementVersion,
+                title: selection.item.title,
+                original_title: selection.item.original_title,
+                tmdb_id: selection.item.tmdb_id,
+                season_number: selection.seasonNumber!,
+                task_product_type: selection.taskProductType ?? 'SERIES',
+              },
+              parts,
+            )
+          : createSeriesReleaseOpenListIngest({
+              ...commonPayload,
+              season_number: selection.seasonNumber ?? 1,
+              episode_matches: matches,
+              task_product_type: selection.taskProductType ?? 'SERIES',
+            })
 
-    updateMatch(selection.itemKey, current => ({ ...current, submitError: undefined, isSubmitting: true }))
+    updateMatch(selection.itemKey, (current) => ({
+      ...current,
+      submitError: undefined,
+      isSubmitting: true,
+    }))
     setMediaIngestStates((currentStates) => ({
       ...currentStates,
       [selection.itemKey]: {
         status: 'loading',
-        message: '正在创建 OpenList 入库任务…',
+        message: '正在创建入库任务…',
       },
     }))
 
@@ -1119,6 +1376,22 @@ export function ResourceSearchPage() {
         removeMatch(selection.itemKey)
         const message = '入库任务已创建'
 
+        const manualCategory: MediaLibraryPresenceManualCategory =
+          selection.mediaType === 'movie'
+            ? 'MOVIE'
+            : selection.taskProductType === 'ANIME'
+              ? 'ANIME'
+              : 'TV'
+        const presenceKey = buildPresenceKey({
+          manualCategory,
+          mediaType: selection.mediaType,
+          tmdbId: selection.item.tmdb_id,
+          seasonNumber: selection.seasonNumber,
+        })
+        if (presenceKey) {
+          presenceQueueRef.current?.invalidate(presenceKey)
+        }
+
         setMediaIngestStates((currentStates) => ({
           ...currentStates,
           [selection.itemKey]: {
@@ -1128,7 +1401,11 @@ export function ResourceSearchPage() {
         }))
         setToastMessage(message)
         loadRecentIngestSummary()
-        navigate(parts && parts.length > 1 ? '/tasks' : getTaskRoute(selection.mediaType, task.id))
+        navigate(
+          parts && parts.length > 1
+            ? '/tasks'
+            : getTaskRoute(selection.mediaType, task.id),
+        )
       })
       .catch((error) => {
         if (owner?.signal.aborted) return
@@ -1144,8 +1421,10 @@ export function ResourceSearchPage() {
             message,
           },
         }))
-        updateMatch(selection.itemKey, current => ({
-          ...current, isSubmitting: false, submitError: { ref: release.download_ref, message },
+        updateMatch(selection.itemKey, (current) => ({
+          ...current,
+          isSubmitting: false,
+          submitError: { ref: release.download_ref, message },
         }))
       })
   }
@@ -1190,6 +1469,7 @@ export function ResourceSearchPage() {
   function startSeriesSeasonSetup(
     items: SeriesSearchItem[],
     searchRequestId: number,
+    activeCategory: ResourceCategoryValue,
     taskProductType: 'SERIES' | 'ANIME',
   ) {
     const controller = new AbortController()
@@ -1202,7 +1482,7 @@ export function ResourceSearchPage() {
         states[getSeriesIngestKey(item)] = hasCatalogIdentity
           ? {
               status: 'loading',
-              message: '正在加载可选季数…',
+              message: null,
             }
           : {
               status: 'error',
@@ -1232,9 +1512,7 @@ export function ResourceSearchPage() {
           }
           const options = Array.from(
             new Set(
-              result.season_numbers.filter(
-                (seasonNumber) => seasonNumber > 0,
-              ),
+              result.season_numbers.filter((seasonNumber) => seasonNumber > 0),
             ),
           ).sort((left, right) => left - right)
           if (options.length === 0) {
@@ -1247,13 +1525,19 @@ export function ResourceSearchPage() {
             }))
             return
           }
+          const preferredSeason = preferredSeasonNumberRef.current
+          const defaultSeason =
+            preferredSeason && options.includes(preferredSeason)
+              ? preferredSeason
+              : options[0]
+
           setSeriesSeasonOptions((currentOptions) => ({
             ...currentOptions,
             [itemKey]: options,
           }))
           setSeriesSeasonSelections((currentSelections) => ({
             ...currentSelections,
-            [itemKey]: currentSelections[itemKey] ?? options[0],
+            [itemKey]: currentSelections[itemKey] ?? defaultSeason,
           }))
           setSeriesSeasonLoadStates((currentStates) => ({
             ...currentStates,
@@ -1262,6 +1546,8 @@ export function ResourceSearchPage() {
               message: null,
             },
           }))
+
+          enqueueItemPresence(item, activeCategory, defaultSeason)
         })
         .catch((error) => {
           if (controller.signal.aborted || isRequestCanceledError(error)) {
@@ -1285,7 +1571,6 @@ export function ResourceSearchPage() {
     })
   }
 
-
   function renderRecentIngestSummary() {
     if (recentIngestState.status === 'empty') {
       return null
@@ -1293,17 +1578,17 @@ export function ResourceSearchPage() {
 
     if (recentIngestState.status === 'loading') {
       return (
-        <div className="mx-auto flex max-w-7xl items-center gap-3 rounded-2xl bg-white px-5 py-4 text-sm font-medium text-slate-500 shadow-[0_12px_30px_rgba(15,23,42,0.03)]">
-          <Clock3 className="h-4 w-4 text-slate-400" />
-          正在读取最近入库任务…
+        <div className="flex items-center gap-2 rounded-xl border border-slate-200/75 bg-white px-3.5 py-2 text-xs text-slate-500">
+          <Clock3 className="h-3.5 w-3.5 text-slate-400" />
+          正在读取最近任务…
         </div>
       )
     }
 
     if (recentIngestState.status === 'error') {
       return (
-        <div className="mx-auto max-w-7xl rounded-2xl bg-white px-5 py-4 text-sm font-medium text-slate-500 shadow-[0_12px_30px_rgba(15,23,42,0.03)]">
-          {recentIngestState.message ?? '最近入库记录暂时不可用。'}
+        <div className="rounded-xl border border-slate-200/75 bg-white px-3.5 py-2 text-xs text-slate-500">
+          {recentIngestState.message ?? '最近任务暂时不可用。'}
         </div>
       )
     }
@@ -1314,47 +1599,38 @@ export function ResourceSearchPage() {
     }
 
     return (
-      <div className="mx-auto flex max-w-7xl flex-col gap-3 rounded-2xl bg-white px-5 py-4 shadow-[0_12px_30px_rgba(15,23,42,0.03)] sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-            <span>最近入库</span>
-            <span className="h-1 w-1 rounded-full bg-slate-300" />
-            <span>
-              {item.productType === 'MOVIE'
-                ? '电影'
-                : item.productType === 'ANIME'
-                  ? '动漫整季'
-                  : '剧集'}
-            </span>
-            {item.qualityTag ? (
-              <>
-                <span className="h-1 w-1 rounded-full bg-slate-300" />
-                <span>{item.qualityTag}</span>
-              </>
-            ) : null}
-          </div>
-          <p className="mt-1 truncate text-sm font-semibold text-slate-950">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/75 bg-white px-3.5 py-2 text-xs text-slate-500">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${getRecentTaskDotClass(item.status)}`}
+          />
+          <span className="shrink-0 text-slate-400">最近任务：</span>
+          <strong className="truncate font-semibold text-slate-900">
             {item.title}
-          </p>
+          </strong>
+          <span className="text-slate-400">
+            {item.qualityTag ? `· ${item.qualityTag} ` : ''}·{' '}
+            {taskStatusCopy[item.status] ?? item.status}
+            <span className="hidden sm:inline">
+              {' '}
+              · {formatTaskTime(item.updatedAt)}
+            </span>
+          </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-4 text-sm">
-          <span className="text-slate-500">
-            {taskStatusCopy[item.status] ?? item.status} ·{' '}
-            {formatTaskTime(item.updatedAt)}
-          </span>
+        <div className="flex shrink-0 items-center gap-3">
           <Link
             to={getTaskRoute(item.mediaType, item.taskId)}
-            className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-slate-200"
+            className="inline-flex items-center gap-1 font-semibold text-slate-700 transition hover:text-slate-950 hover:underline"
           >
-            查看任务详情
+            查看进度
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
           <Link
             to="/tasks"
-            className="text-xs font-semibold text-slate-500 transition hover:text-slate-950"
+            className="font-semibold text-slate-400 transition hover:text-slate-800"
           >
-            查看全部任务
+            全部任务
           </Link>
         </div>
       </div>
@@ -1363,52 +1639,183 @@ export function ResourceSearchPage() {
 
   function renderAutoReleaseConfirmation(selection: AutoReleaseConfirmation) {
     const visible = openMatchKey === selection.itemKey
-    const expected = selection.releases.find(item => item.evidence?.inventory?.expected)?.evidence?.inventory?.expected
+    const expected = selection.releases.find(
+      (item) => item.evidence?.inventory?.expected,
+    )?.evidence?.inventory?.expected
+    const replacementAuthorized = canAuthorizeReplacement(
+      selection.libraryPresence,
+    )
+    const presenceUnknown =
+      !selection.checkingPresence &&
+      (!selection.libraryPresence || !selection.libraryPresence.check_available)
+    const activeTaskId = selection.libraryPresence?.active_task_id?.trim() || null
+    const embyUrl = selection.libraryPresence?.emby_url?.trim() || null
+
     return (
-      <div key={selection.itemKey} className={visible
-        ? 'fixed inset-0 z-40 flex items-center justify-center overflow-hidden bg-slate-950/40 px-3 py-3 backdrop-blur-sm sm:px-4 sm:py-8'
-        : 'hidden'}>
-        <div role="dialog" aria-modal="true" aria-label="资源选择"
-          className="max-h-[calc(100dvh-1.5rem)] w-full max-w-[856px] overflow-y-auto overscroll-contain rounded-2xl bg-card p-3 shadow-2xl sm:max-h-[calc(100dvh-4rem)] sm:p-[18px]">
+      <div
+        key={selection.itemKey}
+        className={
+          visible
+            ? 'fixed inset-0 z-40 flex items-center justify-center overflow-hidden bg-slate-950/40 px-3 py-3 backdrop-blur-sm sm:px-4 sm:py-8'
+            : 'hidden'
+        }
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="资源选择"
+          className="max-h-[calc(100dvh-1.5rem)] w-full max-w-[856px] overflow-y-auto overscroll-contain rounded-2xl bg-card p-3 shadow-2xl sm:max-h-[calc(100dvh-4rem)] sm:p-[18px]"
+        >
           <div className="release-picker">
             <header className="line flex-wrap">
-              <div><h1>{selection.item.title} <small>{selection.item.year}</small></h1>
-                <div className="sub">{selection.seasonNumber == null ? '电影 · ' : <>第 {selection.seasonNumber} 季 · {expected && <>共 {expected} 集 · </>}</>}目标 {selection.qualityTag}</div>
+              <div>
+                <h1>
+                  {selection.item.title} <small>{selection.item.year}</small>
+                </h1>
+                <div className="sub">
+                  {selection.seasonNumber == null ? (
+                    '电影 · '
+                  ) : (
+                    <>
+                      第 {selection.seasonNumber} 季 ·{' '}
+                      {expected && <>共 {expected} 集 · </>}
+                    </>
+                  )}
+                  目标 {selection.qualityTag}
+                </div>
               </div>
               <div className="row shrink-0">
-                <button className="sub" disabled={selection.isSubmitting} onClick={handleRefreshAutoReleaseRecommendation}><RefreshCw className="inline-block" /> 刷新</button>
-                <button className="sub" disabled={selection.isSubmitting} onClick={() => stopMatch(selection.itemKey)}>
-                  {selection.comparison?.status === 'RUNNING' ? '停止匹配' : '关闭'}
+                <button
+                  className="sub"
+                  disabled={selection.isSubmitting}
+                  onClick={handleRefreshAutoReleaseRecommendation}
+                >
+                  <RefreshCw className="inline-block" /> 刷新
                 </button>
-                <button className="sub" disabled={selection.isSubmitting} onClick={() => setOpenMatchKey(null)}>收起</button>
+                <button
+                  className="sub"
+                  disabled={selection.isSubmitting}
+                  onClick={() => stopMatch(selection.itemKey)}
+                >
+                  {selection.comparison?.status === 'RUNNING'
+                    ? '停止匹配'
+                    : '关闭'}
+                </button>
+                <button
+                  className="sub"
+                  disabled={selection.isSubmitting}
+                  onClick={() => setOpenMatchKey(null)}
+                >
+                  收起
+                </button>
               </div>
             </header>
           </div>
-          {selection.checkingPresence && <p className="mb-2 text-xs text-muted-foreground">正在核对媒体库…</p>}
+          {selection.checkingPresence ? (
+            <p className="mb-2 text-xs text-muted-foreground">
+              正在核对媒体库…
+            </p>
+          ) : null}
+          {activeTaskId ? (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-700">
+              <span>
+                <strong>任务进行中</strong> · 该目标已有正在执行的入库任务。
+              </span>
+              <Link
+                to={getTaskRoute(selection.mediaType, activeTaskId)}
+                className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+              >
+                查看进度
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          ) : null}
           {selection.libraryPresence?.replacement_conflict ? (
-            <p role="alert" className="mt-5 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{selection.libraryPresence.replacement_conflict}</p>
+            <p
+              role="alert"
+              className="mb-3 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700"
+            >
+              {selection.libraryPresence.replacement_conflict}
+            </p>
+          ) : presenceUnknown ? (
+            <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+              <strong>库存未知</strong> · 暂未确认是否已收录，当前不开放版本替换。
+            </div>
           ) : selection.libraryPresence?.exists ? (
-            <div className="mb-3 text-xs text-slate-600">
-              Emby 媒体库中已存在
-              {selection.mediaType === 'series' && selection.seasonNumber
-                ? `《${selection.libraryPresence.matched_title || selection.item.title}》第 ${selection.seasonNumber} 季`
-                : `《${selection.libraryPresence.matched_title || selection.item.title}》`}
-              {!selection.libraryPresence.manual_replacement_enabled && '，当前不允许重复入库。'}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-800">
+              <span>
+                <strong>已收录</strong> ·{' '}
+                {selection.mediaType === 'series' && selection.seasonNumber
+                  ? `《${selection.libraryPresence.matched_title || selection.item.title}》第 ${selection.seasonNumber} 季`
+                  : `《${selection.libraryPresence.matched_title || selection.item.title}》`}
+                {!selection.libraryPresence.manual_replacement_enabled &&
+                  '，当前不允许重复入库。'}
+              </span>
+              {embyUrl ? (
+                <a
+                  href={embyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
+                >
+                  在 Emby 查看
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              ) : null}
             </div>
           ) : null}
 
-          <ReleasePicker tmdb={selection.item.tmdb_id} anime={selection.taskProductType === 'ANIME'} key={selection.comparison?.id ?? selection.itemKey} items={selection.releases} aliases={selection.aliases}
-            title={selection.item.title} original={selection.item.original_title} season={selection.seasonNumber}
-            comparison={selection.comparison} folded={!visible}
-            onSummary={progressMessage => updateMatch(selection.itemKey, current =>
-              current.comparison?.id === selection.comparison?.id ? { ...current, progressMessage } : current)}
-            onUpdate={data => updateMatch(selection.itemKey, current => {
-              if (current.comparison?.id !== data.comparison?.id) return current
-              return { ...current, releases: data.items, comparison: data.comparison }
-            })}
-            busy={selection.isSubmitting} error={selection.submitError} versions={selection.libraryPresence?.versions} replacementVersion={selection.libraryPresence?.replacement_version}
-            disabled={Boolean(selection.checkingPresence || selection.libraryPresence?.replacement_conflict || (selection.libraryPresence?.exists && !selection.libraryPresence.manual_replacement_enabled))}
-            onSubmit={handleConfirmAutoRelease} />
+          <ReleasePicker
+            tmdb={selection.item.tmdb_id}
+            anime={selection.taskProductType === 'ANIME'}
+            key={selection.comparison?.id ?? selection.itemKey}
+            items={selection.releases}
+            aliases={selection.aliases}
+            title={selection.item.title}
+            original={selection.item.original_title}
+            season={selection.seasonNumber}
+            comparison={selection.comparison}
+            folded={!visible}
+            onSummary={(progressMessage) =>
+              updateMatch(selection.itemKey, (current) =>
+                current.comparison?.id === selection.comparison?.id
+                  ? { ...current, progressMessage }
+                  : current,
+              )
+            }
+            onUpdate={(data) =>
+              updateMatch(selection.itemKey, (current) => {
+                if (current.comparison?.id !== data.comparison?.id) {
+                  return current
+                }
+                return {
+                  ...current,
+                  releases: data.items,
+                  comparison: data.comparison,
+                }
+              })
+            }
+            busy={selection.isSubmitting}
+            error={selection.submitError}
+            versions={
+              replacementAuthorized
+                ? selection.libraryPresence?.versions
+                : undefined
+            }
+            replacementVersion={
+              replacementAuthorized
+                ? selection.libraryPresence?.replacement_version
+                : undefined
+            }
+            disabled={Boolean(
+              selection.checkingPresence ||
+                selection.libraryPresence?.replacement_conflict ||
+                (selection.libraryPresence?.check_available &&
+                  selection.libraryPresence?.exists &&
+                  !selection.libraryPresence.manual_replacement_enabled),
+            )}
+            onSubmit={handleConfirmAutoRelease}
+          />
         </div>
       </div>
     )
@@ -1444,85 +1851,174 @@ export function ResourceSearchPage() {
 
       case 'success':
         return (
-          <div
-            className="mx-auto grid max-w-7xl grid-cols-1 gap-5 lg:grid-cols-2"
-          >
-            {searchState.items.map((item) => {
-              const itemKey = getMediaIngestKey(item)
-              const ingestState = mediaIngestStates[itemKey]
-              const match = matchesByKey[itemKey]
-              const searching = !match && ingestState?.status === 'loading' && !!ingestState.startedAt
-              const running = match?.comparison?.status === 'RUNNING'
-              const ingestMessage = formatElapsedMessage(
-                ingestState?.message,
-                ingestState?.startedAt,
-                elapsedNow,
-              )
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[13px] font-semibold text-slate-900">
+                共 {sortedSearchItems.length} 部
+              </span>
+              <div className="w-[148px]">
+                <SelectControl
+                  id="resource-sort-select"
+                  aria-label="排序"
+                  value={sortBy}
+                  onChange={(event) => {
+                    const nextSort = event.target.value as ResourceSearchSort
+                    if (
+                      nextSort === 'relevance' ||
+                      nextSort === 'year_desc' ||
+                      nextSort === 'year_asc'
+                    ) {
+                      setSortBy(nextSort)
+                    }
+                  }}
+                  leadingIcon={<ArrowUpDown className="h-3.5 w-3.5" />}
+                  className="h-8 rounded-[9px] border-slate-200 bg-white text-xs font-semibold text-slate-700 shadow-none"
+                >
+                  <option value="relevance">相关度优先</option>
+                  <option value="year_desc">最新上映</option>
+                  <option value="year_asc">最早上映</option>
+                </SelectControl>
+              </div>
+            </div>
 
-              return (
-                <MediaCard
-                  key={item.id}
-                  item={item}
-                  releaseSource={releaseSource}
-                  quarkMediaType={
-                    releaseSource === 'quark'
-                      ? category === 'variety'
-                        ? 'VARIETY'
-                        : category === 'anime'
-                          ? 'ANIME'
-                          : isSeriesSearchItem(item)
-                            ? 'SERIES'
-                            : 'MOVIE'
-                      : undefined
-                  }
-                  taskProductType={category === 'anime' ? 'ANIME' : 'SERIES'}
-                  addStatus={match ? 'loading' : ingestState?.status}
-                  addMessage={match && !match.isSubmitting ? match.progressMessage || ingestMessage : ingestMessage}
-                  matchLabel={searching ? '匹配中…' : match && !match.isSubmitting
-                    ? running ? '查看进度' : '查看结果' : undefined}
-                  onShowMatch={match && !match.isSubmitting ? () => setOpenMatchKey(itemKey) : undefined}
-                  onStopMatch={(searching || running) && !match?.isSubmitting ? () => stopMatch(itemKey) : undefined}
-                  qualityTags={OPENLIST_QUALITY_TAGS}
-                  selectedQualityTag={getSelectedQualityTag(item)}
-                  seasonOptions={
-                    isSeriesSearchItem(item)
-                      ? seriesSeasonOptions[getSeriesIngestKey(item)] ?? []
-                      : undefined
-                  }
-                  selectedSeasonNumber={
-                    isSeriesSearchItem(item)
-                      ? getSelectedSeasonNumber(item)
-                      : undefined
-                  }
-                  seasonStatus={
-                    isSeriesSearchItem(item)
-                      ? seriesSeasonLoadStates[getSeriesIngestKey(item)]
-                          ?.status
-                      : undefined
-                  }
-                  seasonMessage={
-                    isSeriesSearchItem(item)
-                      ? seriesSeasonLoadStates[getSeriesIngestKey(item)]
-                          ?.message
-                      : undefined
-                  }
-                  onQualityTagChange={handleQualityTagChange}
-                  onSeasonNumberChange={
-                    isSeriesSearchItem(item)
-                      ? handleSeasonNumberChange
-                      : undefined
-                  }
-                  onOpenListIngest={
-                    releaseSource === 'quark'
-                      ? handleViewMore
-                      : handleOpenListIngest
-                  }
-                  onViewMore={
-                    releaseSource === 'prowlarr' ? handleViewMore : undefined
-                  }
-                />
-              )
-            })}
+            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+              {sortedSearchItems.map((item) => {
+                const itemKey = getMediaIngestKey(item)
+                const isSeries = isSeriesSearchItem(item)
+                const selectedSeason = isSeries
+                  ? getSelectedSeasonNumber(item)
+                  : null
+                const mediaType: RecentIngestMediaType = isSeries
+                  ? 'series'
+                  : 'movie'
+                const presenceKey = buildPresenceKey({
+                  manualCategory: getManualCategory(category),
+                  mediaType,
+                  tmdbId: item.tmdb_id,
+                  seasonNumber: selectedSeason,
+                })
+                const cardPresence: MediaCardPresenceState | null =
+                  typeof item.tmdb_id !== 'number' || item.tmdb_id <= 0
+                    ? {
+                        status: 'unknown',
+                        reason: '缺少目录 ID，暂未确认是否已收录',
+                        data: null,
+                      }
+                    : presenceKey
+                      ? (presenceByKey[presenceKey] ?? null)
+                      : null
+
+                const ingestState = mediaIngestStates[itemKey]
+                const match = matchesByKey[itemKey]
+                const searching =
+                  !match &&
+                  ingestState?.status === 'loading' &&
+                  !!ingestState.startedAt
+                const running = match?.comparison?.status === 'RUNNING'
+                const ingestMessage = formatElapsedMessage(
+                  ingestState?.message,
+                  ingestState?.startedAt,
+                  elapsedNow,
+                )
+
+                return (
+                  <MediaCard
+                    key={item.id}
+                    item={item}
+                    releaseSource={releaseSource}
+                    quarkMediaType={
+                      releaseSource === 'quark'
+                        ? category === 'variety'
+                          ? 'VARIETY'
+                          : category === 'anime'
+                            ? 'ANIME'
+                            : isSeries
+                              ? 'SERIES'
+                              : 'MOVIE'
+                        : undefined
+                    }
+                    taskProductType={category === 'anime' ? 'ANIME' : 'SERIES'}
+                    yearMatched={isYearMatched(
+                      item,
+                      parsedSubmittedQuery.targetYear,
+                    )}
+                    presence={cardPresence}
+                    isAdmin={isAdmin}
+                    onRecheckPresence={
+                      presenceKey
+                        ? () =>
+                            enqueueItemPresence(
+                              item,
+                              category,
+                              selectedSeason,
+                              { force: true },
+                            )
+                        : undefined
+                    }
+                    onViewTask={(taskId) =>
+                      navigate(getTaskRoute(mediaType, taskId))
+                    }
+                    addStatus={match ? 'loading' : ingestState?.status}
+                    addMessage={
+                      match && !match.isSubmitting
+                        ? match.progressMessage || ingestMessage
+                        : ingestMessage
+                    }
+                    matchLabel={
+                      searching
+                        ? '匹配中…'
+                        : match && !match.isSubmitting
+                          ? running
+                            ? '查看进度'
+                            : '查看结果'
+                          : undefined
+                    }
+                    onShowMatch={
+                      match && !match.isSubmitting
+                        ? () => setOpenMatchKey(itemKey)
+                        : undefined
+                    }
+                    onStopMatch={
+                      (searching || running) && !match?.isSubmitting
+                        ? () => stopMatch(itemKey)
+                        : undefined
+                    }
+                    qualityTags={OPENLIST_QUALITY_TAGS}
+                    selectedQualityTag={getSelectedQualityTag(item)}
+                    seasonOptions={
+                      isSeries
+                        ? seriesSeasonOptions[getSeriesIngestKey(item)] ?? []
+                        : undefined
+                    }
+                    selectedSeasonNumber={isSeries ? selectedSeason : undefined}
+                    seasonStatus={
+                      isSeries
+                        ? seriesSeasonLoadStates[getSeriesIngestKey(item)]
+                            ?.status
+                        : undefined
+                    }
+                    seasonMessage={
+                      isSeries
+                        ? seriesSeasonLoadStates[getSeriesIngestKey(item)]
+                            ?.message
+                        : undefined
+                    }
+                    onQualityTagChange={handleQualityTagChange}
+                    onSeasonNumberChange={
+                      isSeries ? handleSeasonNumberChange : undefined
+                    }
+                    onOpenListIngest={
+                      releaseSource === 'quark'
+                        ? handleViewMore
+                        : handleOpenListIngest
+                    }
+                    onViewMore={
+                      releaseSource === 'prowlarr' ? handleViewMore : undefined
+                    }
+                  />
+                )
+              })}
+            </div>
           </div>
         )
 
@@ -1540,51 +2036,46 @@ export function ResourceSearchPage() {
   return (
     <PageContainer
       title="资源搜索"
-      description="选择磁力或夸克分享，搜索电影、电视剧、综艺或动漫并创建对应入库任务。"
+      description="搜索电影、电视剧、动漫或夸克分享，查看收录状态并创建入库任务。"
     >
-      <div className="space-y-8">
-        <div className="flex justify-end">
-          <Link
-            to="/tasks"
-            className="text-sm font-semibold text-slate-600 transition hover:text-slate-950"
-          >
-            查看全部任务
-          </Link>
-        </div>
-
-        <div className="flex flex-col items-center gap-5">
-          <ReleaseSourceSwitch
-            value={releaseSource}
-            onChange={handleReleaseSourceChange}
-          />
-          {!isAnimeFollowMode && (
-            <SearchBar
-              value={searchText}
-              onChange={setSearchText}
-              onSubmit={handleSearchSubmit}
-              placeholder={activeSearchPlaceholder}
-              isSubmitting={isSearching}
-              submitDisabled={isSearching}
-            />
-          )}
-          <CategorySwitch
-            source={releaseSource}
-            value={category}
-            onChange={setCategory}
-          />
-          {releaseSource === 'prowlarr' && category === 'anime' ? (
-            <div className="flex flex-col items-center gap-2 text-center">
-              {canUseAnimeSubscriptions ? (
+      <div className="mx-auto max-w-[1240px] space-y-3">
+        <section className="rounded-[20px] border border-slate-200/80 bg-white p-3.5 shadow-[0_6px_20px_rgba(15,23,42,0.03)] sm:px-4 sm:py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <CategorySwitch
+                source={releaseSource}
+                value={category}
+                onChange={setCategory}
+              />
+              {releaseSource === 'prowlarr' &&
+              category === 'anime' &&
+              canUseAnimeSubscriptions ? (
                 <AnimeModeSwitch
                   value={animeResourceMode}
                   onChange={handleAnimeResourceModeChange}
                 />
               ) : null}
-              <p className="text-sm text-slate-500">
-                {animeResourceModeCopy[animeResourceMode].description}
-              </p>
+            </div>
+
+            <ReleaseSourceSwitch
+              value={releaseSource}
+              onChange={handleReleaseSourceChange}
+            />
+          </div>
+
+          {!isAnimeFollowMode ? (
+            <div className="mt-3">
+              <SearchBar
+                value={searchText}
+                onChange={setSearchText}
+                onSubmit={handleSearchSubmit}
+                placeholder={activeSearchPlaceholder}
+                isSubmitting={isSearching}
+                submitDisabled={isSearching}
+              />
             </div>
           ) : null}
+
           <SearchHistory
             entries={visibleSearchHistory}
             searchDisabled={isSearching}
@@ -1592,7 +2083,7 @@ export function ResourceSearchPage() {
             onRemove={handleSearchHistoryRemove}
             onClear={handleSearchHistoryClear}
           />
-        </div>
+        </section>
 
         {isAnimeFollowMode ? (
           <AnimeFollowSearch
