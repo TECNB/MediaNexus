@@ -60,7 +60,7 @@ export function ReleasePresenceBanner({
           <strong>任务进行中</strong> · 当前目标已有活动入库任务，完成前暂不支持重复提交。
         </span>
         <Link
-          to={`/tasks/${mediaType}/${encodeURIComponent(activeTaskId)}`}
+          to={`/tasks/${presence?.active_task_type ?? mediaType}/${encodeURIComponent(activeTaskId)}`}
           className="font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900"
         >
           查看进度 →

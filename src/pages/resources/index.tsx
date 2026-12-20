@@ -281,7 +281,7 @@ function getManualCategory(
   return 'TV'
 }
 
-function getTaskRoute(mediaType: RecentIngestMediaType, taskId: string) {
+function getTaskRoute(mediaType: RecentIngestMediaType | 'anime', taskId: string) {
   return `/tasks/${mediaType}/${encodeURIComponent(taskId)}`
 }
 
@@ -1722,7 +1722,7 @@ export function ResourceSearchPage() {
                 <strong>任务进行中</strong> · 该目标已有正在执行的入库任务。
               </span>
               <Link
-                to={getTaskRoute(selection.mediaType, activeTaskId)}
+                to={getTaskRoute(selection.libraryPresence?.active_task_type ?? selection.mediaType, activeTaskId)}
                 className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
               >
                 查看进度
@@ -1809,6 +1809,7 @@ export function ResourceSearchPage() {
             }
             disabled={Boolean(
               selection.checkingPresence ||
+                activeTaskId ||
                 selection.libraryPresence?.replacement_conflict ||
                 (selection.libraryPresence?.check_available &&
                   selection.libraryPresence?.exists &&
@@ -1956,7 +1957,12 @@ export function ResourceSearchPage() {
                         : undefined
                     }
                     onViewTask={(taskId) =>
-                      navigate(getTaskRoute(mediaType, taskId))
+                      navigate(getTaskRoute(
+                        cardPresence?.status === 'active_task'
+                          ? cardPresence.data.active_task_type ?? mediaType
+                          : mediaType,
+                        taskId,
+                      ))
                     }
                     addStatus={match ? 'loading' : ingestState?.status}
                     addMessage={
