@@ -37,6 +37,7 @@ export type MagnetIngestNodeStatus = {
 }
 
 export type CreateAnimeMagnetIngestTaskPayload = {
+  pack_ref?: string
   accept_unverified_risk?: boolean
   magnet: string
   tmdb_id: number

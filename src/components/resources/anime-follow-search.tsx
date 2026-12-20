@@ -58,6 +58,11 @@ function resolutionLabel(value: string | null) {
   return value?.trim() || ''
 }
 
+function packNumbering(pack: AnimeSeasonPack) {
+  const last = pack.first_episode + pack.sizes.length - 1
+  return `第 ${pack.first_episode}–${last} 集将自动转为本季第 1–${pack.sizes.length} 集`
+}
+
 function seasonLabel(season: number) {
   return season > 0 ? `第 ${season} 季` : season === 0 ? '特别篇' : '季度未知'
 }
@@ -430,6 +435,7 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
         }
         const task = await submitManualMagnet(risk => createAnimeMagnetIngestTask({
           magnet: 'magnet:?xt=urn:btih:' + pack.btih, tmdb_id: pack.tmdb_id, season_number: pack.season,
+          pack_ref: pack.continuous ? pack.candidate_ref : undefined,
           title: candidate.title, name_cn: candidate.title, name: null, ...risk,
         }))
         if (task && !controller.signal.aborted && searchIdRef.current === requestId) {
@@ -644,8 +650,7 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
                 const seasonPacks = packs.flatMap(pack => {
                   const candidate = work.items.find(c => c.candidate_ref === pack.candidate_ref)
                   return candidate && pack.season === work.seasonNumber ? [{ candidate, pack }] : []
-                }).sort((a, b) => Number(a.pack.continuous) - Number(b.pack.continuous)
-                  || b.pack.estimated_mbps - a.pack.estimated_mbps)
+                }).sort((a, b) => b.pack.estimated_mbps - a.pack.estimated_mbps)
                 const relatedTargets = new Set(Object.values(related))
                 const groups = [...new Set(work.items.map(groupName))]
                 const dupLabels = duplicateLabelsForWork(work.items)
@@ -810,21 +815,21 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="min-w-0 text-sm">
                                 <strong>{groupName(candidate)} · {resolutionLabel(candidate.resolution)}</strong>
-                                {index === 0 && !pack.continuous && <span className="ml-2 text-xs font-semibold text-blue-700">整季推荐</span>}
+                                {index === 0 && <span className="ml-2 text-xs font-semibold text-blue-700">整季推荐</span>}
                                 <p className="mt-1 text-xs text-slate-600">
                                   {candidate.subtitle} · 全 {pack.sizes.length} 集 · 每集约 {formatMiB(pack.median_bytes)} · 约 {pack.estimated_mbps.toFixed(2)} Mbps
                                 </p>
+                                {pack.continuous && <p className="mt-1 text-xs text-slate-600">{packNumbering(pack)}</p>}
                               </div>
-                              {pack.continuous ? <span className="text-xs text-slate-600">连续编号 · 仅供对比</span> :
-                                <Button size="sm" disabled={pending} onClick={() => {
-                                  setSubmitError(null)
-                                  setSelection({ candidate, workKey: work.key, pack })
-                                }}>整季入库</Button>}
+                              <Button size="sm" disabled={pending} onClick={() => {
+                                setSubmitError(null)
+                                setSelection({ candidate, workKey: work.key, pack })
+                              }}>整季入库</Button>
                             </div>
                             <details className="mt-1.5 text-xs text-slate-600">
                               <summary className="cursor-pointer">查看每集大小</summary>
                               <div className="mt-2 grid grid-cols-2 gap-1 tabular-nums sm:grid-cols-4">
-                                {pack.sizes.map((bytes, i) => <span key={i}>第 {i + 1} 集 · {formatMiB(bytes)}</span>)}
+                                {pack.sizes.map((bytes, i) => <span key={i}>{pack.continuous && `原 ${pack.first_episode + i} → `}第 {i + 1} 集 · {formatMiB(bytes)}</span>)}
                               </div>
                             </details>
                           </div>
@@ -1193,6 +1198,7 @@ export function AnimeFollowSearch({ value, onChange, searchRequest, onSearch }: 
               <h2 id="anime-follow-confirm-title" className="text-lg font-semibold">确认整季入库？</h2>
               <p className="mt-4">{selection.candidate.title} · {seasonLabel(selection.pack.season)} · 全 {selection.pack.sizes.length} 集</p>
               <p className="mt-1 text-sm text-slate-600">{groupName(selection.candidate)} · {candidateDetailsText(selection.candidate)}</p>
+              {selection.pack.continuous && <p className="mt-2 text-sm text-slate-700">{packNumbering(selection.pack)}</p>}
               <p id="anime-follow-confirm-warning" className="mt-4 text-sm text-slate-600">仅创建本次整季下载任务，不会创建追更订阅或替换已有版本。</p>
               {submitError && <p role="alert" className="mt-3 text-sm text-rose-700">{submitError}</p>}
               <div className="mt-5 flex justify-end gap-2">

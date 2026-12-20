@@ -51,6 +51,7 @@ export type AnimeSeasonPack = {
   median_bytes: number
   estimated_mbps: number
   continuous: boolean
+  first_episode: number
 }
 
 export type AnimeFollowAnalysisResult = {
