@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ArrowUpRight, RefreshCw } from 'lucide-react'
 import { PageContainer } from '@/components/layout/page-container'
 import { Button } from '@/components/ui/button'
@@ -11,7 +12,7 @@ type Batch = { id: string; first: string; last: string; history: boolean; quota:
 type Row = {
   tid: number; title: string; pos?: number; views?: number; replies?: number; rating?: number
   badge?: string; reason?: string; state: string; stage?: string; detail?: string; day?: string
-  updated?: string; manual?: boolean; batch?: string; heat?: number
+  updated?: string; manual?: boolean; batch?: string; heat?: number; task_id?: string
 }
 type View = { settings: Config; paused: boolean; selected: string; windows: Batch[]; rows: Row[]; jobs: Row[] }
 const api = '/api/v1/admin/automation/forum95'
@@ -157,7 +158,12 @@ export function ForumPage() {
             </div>
           </div>
           <div className="w-full text-sm sm:w-56">
-            <strong className={failed(r)?'text-red-700':delivered(r)?'text-emerald-700':'text-slate-700'}>{status(r)}</strong>
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className={failed(r)?'text-red-700':delivered(r)?'text-emerald-700':'text-slate-700'}>{status(r)}</strong>
+              {r.task_id && r.state && r.state !== 'MANUAL' && (
+                <Link to={'/tasks/adult/' + r.task_id} className="text-xs font-medium text-blue-600 hover:underline">查看日志 →</Link>
+              )}
+            </div>
             <p className="mt-1 text-xs text-slate-500">{[r.stage,r.detail||r.reason].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="w-24">
