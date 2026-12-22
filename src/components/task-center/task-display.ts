@@ -43,6 +43,7 @@ const sources: Record<string, string> = {
   ADULT_RCLONE_PILOT: '成人媒体试点',
   JAVDB_AUTOMATION: 'JAVDB 自动化',
   LTX: 'LTX 原位替换',
+  SEHUATANG: '色花堂自动化',
   AUTOBANGUMI: '动漫追更',
 }
 export const sourceLabel = (key: string) => sources[key] ?? '其他来源'
