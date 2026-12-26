@@ -7,7 +7,7 @@ import { javaApiClient, getJavaErrorMessage } from '@/lib/java-api'
 import type { JavaApiResponse } from '@/types/javdb-automation'
 import { AutomationNavigation } from './navigation'
 
-type Config = { enabled: boolean; time: string; quota: number; minimum: number; maximum: number }
+type Config = { enabled: boolean; time: string; minimum: number; maximum: number }
 type Batch = { id: string; first: string; last: string; history: boolean; quota: number; state: string; detail: string }
 type Row = {
   tid: number; title: string; pos?: number; views?: number; replies?: number; rating?: number
@@ -93,7 +93,7 @@ export function ForumPage() {
   const pages = Math.max(1,Math.ceil(matches.length/30))
   const current = Math.min(page,pages-1)
   const disabled = busy || !data || (!!batch && batch !== data.selected)
-  return <PageContainer title="自动化" description="色花堂 · 情色分享区。按发帖日期排名，单视频自动入库，多视频由你选择。">
+  return <PageContainer title="自动化" description="色花堂 · 情色分享区。每日自动入库榜单评分超过 7 分的单视频，其他作品可手动选择。">
     <AutomationNavigation active="forum95" />
     {data?.paused && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
       论坛需要登录或人工验证。采集和入库已暂停，已收录内容继续补图。
@@ -109,13 +109,13 @@ export function ForumPage() {
     {mode==='每日规则' && config && <form className={panel} onSubmit={e=>{e.preventDefault();void submit('settings',config)}}>
       <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={config.enabled}
         onChange={e=>setConfig({...config,enabled:e.target.checked})}/>每日自动处理昨日帖子</label>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-3">
         <label>上海时间<input className={field+' mt-2 w-full'} type="time" required value={config.time} onChange={e=>setConfig({...config,time:e.target.value})}/></label>
-        {(['quota','minimum','maximum'] as const).map((key,i)=><label key={key}>{['每天目标','最小容量（MB）','最大容量（MB）'][i]}
-          <input className={field+' mt-2 w-full'} type="number" required min={1} max={i===0?100:1000000} value={config[key]||''}
+        {(['minimum','maximum'] as const).map((key,i)=><label key={key}>{['最小容量（MB）','最大容量（MB）'][i]}
+          <input className={field+' mt-2 w-full'} type="number" required min={1} max={1000000} value={config[key]||''}
             onChange={e=>setConfig({...config,[key]:Number(e.target.value)})}/></label>)}
       </div>
-      <p className="text-sm text-slate-600">按浏览量百分位 60% 和回复量百分位 40% 排名。跳过奖励帖、重复、混图和多视频，失败后顺位补足。榜首获当日最佳，评分和角标在首次入库时固定。</p>
+      <p className="text-sm text-slate-600">只自动入库榜单评分超过 7 分的单视频，数量不限。按浏览量百分位 60% 和回复量百分位 40% 排名，跳过奖励帖、重复、混图和多视频。榜首获当日最佳，评分和角标在首次入库时固定。</p>
       <Button disabled={busy}>保存每日规则</Button>
     </form>}
     {mode==='历史回溯' && <form className={panel} onSubmit={e=>{e.preventDefault();void submit('collect',{first,last,quota},
@@ -135,7 +135,7 @@ export function ForumPage() {
           {!data.windows.length && <option value="">暂无榜单</option>}
           {data.windows.map(w=><option key={w.id} value={w.id}>{label(w)}</option>)}
         </select>
-        {selected && <span className="text-sm text-slate-600">{names[selected.state]} · {selected.detail} · {selected.quota?'自动目标 '+selected.quota:'仅排名'}</span>}
+        {selected && <span className="text-sm text-slate-600">{names[selected.state]} · {selected.detail} · {selected.quota === -1 ? '评分超过 7 分' : selected.quota ? '自动目标 '+selected.quota : '仅排名'}</span>}
         {selected?.state==='FAILED' && <Button size="sm" disabled={disabled} onClick={()=>void submit('retry',{batch:data.selected,tid:0})}>重新采集</Button>}
       </div>}
       <div className="flex flex-wrap items-center gap-3 text-sm">
