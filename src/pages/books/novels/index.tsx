@@ -99,8 +99,27 @@ function BookCard({ book, source, busy, onSubmit }: CardProps) {
   )
 }
 
-export default function Novels({ onSubmit }: BooksSourceProps) {
-  const [source, setSource] = useState<NovelSource>('ZLIBRARY')
+function PublicBook({ book, source }: { book: NovelBook; source: NovelSource }) {
+  return (
+    <section className={panel}>
+      <div className="flex items-start gap-3">
+        <BookOpen aria-hidden className="mt-1 shrink-0 text-slate-400" />
+        <div className="min-w-0 space-y-1 break-words">
+          <h2 className="text-xl font-semibold">{book.title}</h2>
+          <p className={hint}>{book.author || '作者未提供'} · {source === 'ZLIBRARY' ? `${book.editions.length} 个 EPUB 版本` : `书目列出 ${book.editions.length} 卷`}</p>
+        </div>
+      </div>
+      <ul className="max-h-80 divide-y divide-slate-100 overflow-auto rounded-xl border border-slate-200 px-3 text-sm">
+        {book.editions.map(row => <li key={row.itemId} className="break-words py-3">{row.label}
+          {source === 'ZLIBRARY' && <p className={hint}>{[row.language, row.size, ...row.claims].filter(Boolean).join(' · ')}</p>}
+        </li>)}
+      </ul>
+    </section>
+  )
+}
+
+export default function Novels({ onSubmit, readOnly, zlibrary }: BooksSourceProps & { readOnly: boolean; zlibrary: boolean }) {
+  const [source, setSource] = useState<NovelSource>(readOnly ? 'LIGHT_NOVEL' : 'ZLIBRARY')
   const [query, setQuery] = useState('')
   const [catalog, setCatalog] = useState<NovelCatalog>()
   const [loading, setLoading] = useState(false)
@@ -126,7 +145,7 @@ export default function Novels({ onSubmit }: BooksSourceProps) {
       const result = await searchNovels(source, query.trim(), controller.signal)
       if (!controller.signal.aborted) setCatalog(result)
     } catch {
-      if (!controller.signal.aborted) setCatalog({ available: false, books: [], message: '请检查管理员权限或来源状态，也可以切换来源。' })
+      if (!controller.signal.aborted) setCatalog({ available: false, books: [], message: '请检查管理员权限或来源状态，稍后重试。' })
     } finally {
       if (!controller.signal.aborted) setLoading(false)
     }
@@ -151,29 +170,33 @@ export default function Novels({ onSubmit }: BooksSourceProps) {
       <fieldset disabled={busy} className={panel}>
         <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
           {(Object.keys(sources) as NovelSource[]).map(key => (
-            <button type="button" key={key} aria-pressed={source === key} onClick={() => {
+            <button type="button" key={key} disabled={readOnly && key === 'ZLIBRARY' && !zlibrary} aria-pressed={source === key} onClick={() => {
               if (source !== key) { reset(''); setSource(key) }
-            }} className={cn('flex-1 rounded-[10px] px-2 py-2 text-[13px] font-medium transition-colors', source === key ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500')}>
-              {sources[key]}
+            }} className={cn('flex-1 rounded-[10px] px-2 py-2 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60', source === key ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500')}>
+              {sources[key]}{readOnly && key === 'ZLIBRARY' && !zlibrary && '（未开放）'}
             </button>
           ))}
         </div>
         <SearchBar value={query} onChange={reset} onSubmit={search} isSubmitting={loading}
           submitDisabled={loading || busy || !query.trim() || query.trim().length > 100}
           placeholder={source === 'LIGHT_NOVEL' ? '书名、作者或书目编号' : '输入小说名或作者'} />
-        {source === 'LIGHT_NOVEL' && !catalog?.available && <p className={hint}>查本站已核实书目、周访问榜、月访问榜和周票榜，不含全站。榜外作品可输入书目编号直查。</p>}
+        {readOnly && source === 'LIGHT_NOVEL' && <p className={hint}>仅浏览公开书目和分卷。书名、作者只查周访问榜、月访问榜和周票榜，不是全站搜索。输入书目编号可直接查询，不依赖榜单。</p>}
+        {readOnly && source === 'ZLIBRARY' && <p className={hint}>使用专属浏览器检索 EPUB 版本，不开放下载。</p>}
+        {!readOnly && source === 'LIGHT_NOVEL' && !catalog?.available && <p className={hint}>查本站已核实书目、周访问榜、月访问榜和周票榜，不含全站。榜外作品可输入书目编号直查。</p>}
         {query.trim().length > 100 && <p className={hint}>搜索词最多 100 个字符。</p>}
-        {catalog?.available && <p className={hint}>{catalog.message}</p>}
+        {catalog?.available && <p role="status" className={hint}>{catalog.message}</p>}
       </fieldset>
       {loading && <p role="status" className={panel}>正在查找书目…</p>}
       {catalog && !catalog.available && <section role="alert" className={panel}>
-        <WifiOff size={22} /><h2 className="text-lg font-semibold">来源暂时不可用</h2>
+        <WifiOff size={22} /><h2 className="text-lg font-semibold">{readOnly ? '未能确认书目' : '来源暂时不可用'}</h2>
         <p className="text-sm text-slate-600">{catalog.message}</p>
         <Button variant="outline" onClick={search}>重新检查</Button>
       </section>}
-      {catalog?.available && !catalog.books.length && <p role="status" className={panel}>当前范围内没有匹配的 EPUB。{source === 'LIGHT_NOVEL' ? '可试其他译名，或输入书目编号直查。' : '请换个关键词试试。'}</p>}
+      {catalog?.available && !catalog.books.length && <p role="status" className={panel}>当前范围内没有匹配的书目。{source === 'LIGHT_NOVEL' ? '可试其他译名，或输入书目编号直查。' : '请换个关键词试试。'}</p>}
       <div className="grid items-start gap-3.5 lg:grid-cols-2">
-        {catalog?.books.map(book => <BookCard key={book.editions[0].itemId} book={book} source={source} busy={busy} onSubmit={submit} />)}
+        {catalog?.available && catalog.books.map(book => readOnly
+          ? <PublicBook key={book.editions[0].itemId} book={book} source={source} />
+          : <BookCard key={book.editions[0].itemId} book={book} source={source} busy={busy} onSubmit={submit} />)}
       </div>
     </div>
   )

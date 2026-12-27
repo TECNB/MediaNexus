@@ -15,6 +15,12 @@ export async function booksReadOnly(signal: AbortSignal) {
   return unpack(response.data) !== false
 }
 
+export async function booksBrowserSources(signal: AbortSignal) {
+  const response = await javaApiClient.get<Response<string[]>>(`${root}/browser-sources`, { signal })
+  const sources = unpack(response.data)
+  return Array.isArray(sources) ? sources : []
+}
+
 export async function submitBooks(selection: BooksSelection, key: string, signal: AbortSignal) {
   const response = await javaApiClient.post<Response<BooksTask>>(`${root}/tasks`, selection, {
     headers: { 'Idempotency-Key': key }, signal,

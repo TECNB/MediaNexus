@@ -154,7 +154,7 @@ function Picker({ details, onSubmit, onBusy }: BooksSourceProps & { details: Man
   </div>
 }
 
-export default function Manga({ onSubmit }: BooksSourceProps) {
+export default function Manga({ onSubmit, readOnly }: BooksSourceProps & { readOnly: boolean }) {
   const [query, setQuery] = useState('')
   const [books, setBooks] = useState<MangaBook[] | null>(null)
   const [active, setActive] = useState<MangaBook | null>(null)
@@ -192,17 +192,23 @@ export default function Manga({ onSubmit }: BooksSourceProps) {
   return <div className="space-y-4">
     {active ? <>
       <Button variant="ghost" disabled={busy} onClick={() => { request.current?.abort(); setActive(null); setError(''); setLoading(false) }}><ArrowLeft size={16} />返回找书</Button>
-      <div className="flex items-center gap-4"><Cover book={active} /><h2 className="text-lg font-semibold">{active.title}</h2></div>
-      {details && <Picker details={details} onSubmit={onSubmit} onBusy={setBusy} />}
+      <div className="flex items-center gap-4">{!readOnly && <Cover book={active} />}<h2 className="text-lg font-semibold">{active.title}</h2></div>
+      {details && (readOnly ? <section className={panel}>
+        <p className={muted}>仅查看分卷和书架库存，不会消耗下载额度。</p>
+        {!details.catalog.volumes.length && <p className={muted}>没有可查看的分卷。</p>}
+        <ul className="divide-y text-sm">{details.catalog.volumes.map(volume => <li className="flex justify-between gap-3 py-3" key={volume.itemId}>
+          <span>{groups[volume.group]} · {volume.label}</span><span className={muted}>{stocks[volume.stock]}</span>
+        </li>)}</ul>
+      </section> : <Picker details={details} onSubmit={onSubmit} onBusy={setBusy} />)}
     </> : <>
       <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (query.trim() && !loading) void load(null) }}>
         <input type="search" aria-label="漫画名称" placeholder="搜索漫画名或其他译名" className="min-w-0 flex-1 rounded-xl border bg-background px-3 text-sm" maxLength={80} value={query} onChange={event => setQuery(event.target.value)} />
         <Button disabled={!query.trim() || loading}><Search size={16} />搜索</Button>
       </form>
-      <Subscriptions open={book => void load(book)} />
+      {!readOnly && <Subscriptions open={book => void load(book)} />}
       {books && <p className={muted}>{books.length ? `${books.length} 部漫画 · KXO` : '没有找到漫画，试试其他译名。'}</p>}
       <div className="grid gap-3 lg:grid-cols-2">{books?.map(book => <article key={book.bookId} className={cn(panel, 'flex items-center gap-4')}>
-        <Cover book={book} /><div className="min-w-0 space-y-3"><h3 className="break-words font-semibold">{book.title}</h3>
+        {!readOnly && <Cover book={book} />}<div className="min-w-0 space-y-3"><h3 className="break-words font-semibold">{book.title}</h3>
           <Button variant="outline" size="sm" onClick={() => void load(book)}>查看分卷</Button></div>
       </article>)}</div>
     </>}
