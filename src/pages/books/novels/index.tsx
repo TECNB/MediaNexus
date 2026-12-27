@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SearchBar } from '@/components/resources/search-bar'
 import { Button } from '@/components/ui/button'
 import { SelectControl } from '@/components/ui/form-control'
+import { booksBrowserSources } from '@/lib/api/books'
 import { novelCover, searchNovels } from '@/lib/api/books-novels'
 import { cn } from '@/lib/utils'
 import type { BooksSourceProps } from '@/types/books'
@@ -124,9 +125,47 @@ export default function Novels({ onSubmit, readOnly, zlibrary }: BooksSourceProp
   const [catalog, setCatalog] = useState<NovelCatalog>()
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [enabled, setEnabled] = useState(zlibrary)
+  const [checking, setChecking] = useState(false)
+  const [notice, setNotice] = useState('')
+  const availability = useRef<AbortController | null>(null)
   const request = useRef<AbortController | null>(null)
   const submitting = useRef(false)
   useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => {
+    setEnabled(zlibrary)
+    setChecking(false)
+    setNotice('')
+    return () => availability.current?.abort()
+  }, [zlibrary, readOnly])
+
+  const blocked = readOnly && !enabled
+  useEffect(() => {
+    if (blocked && source === 'ZLIBRARY') {
+      reset('')
+      setSource('LIGHT_NOVEL')
+    }
+  }, [blocked, source])
+
+  async function checkAccess() {
+    if (checking) return
+    const controller = new AbortController()
+    availability.current?.abort()
+    availability.current = controller
+    setChecking(true)
+    setNotice('')
+    try {
+      const list = await booksBrowserSources(controller.signal)
+      if (controller.signal.aborted) return
+      const open = list.includes('ZLIBRARY')
+      setEnabled(open)
+      setNotice(open ? 'Z-Library 检索入口已开放，实际可用性以检索结果为准。' : 'Z-Library 检索入口尚未开放。')
+    } catch {
+      if (!controller.signal.aborted) setNotice('未能确认 Z-Library 开放状态，请稍后再检查。')
+    } finally {
+      if (!controller.signal.aborted) setChecking(false)
+    }
+  }
 
   function reset(value: string) {
     request.current?.abort()
@@ -136,6 +175,8 @@ export default function Novels({ onSubmit, readOnly, zlibrary }: BooksSourceProp
   }
 
   async function search() {
+    if (source === 'ZLIBRARY' && (blocked || checking)) return
+    setNotice('')
     const controller = new AbortController()
     request.current?.abort()
     request.current = controller
@@ -145,7 +186,7 @@ export default function Novels({ onSubmit, readOnly, zlibrary }: BooksSourceProp
       const result = await searchNovels(source, query.trim(), controller.signal)
       if (!controller.signal.aborted) setCatalog(result)
     } catch {
-      if (!controller.signal.aborted) setCatalog({ available: false, books: [], message: '请检查管理员权限或来源状态，稍后重试。' })
+      if (!controller.signal.aborted) setCatalog({ available: false, books: [], message: '本次检索未完成，请稍后再试。' })
     } finally {
       if (!controller.signal.aborted) setLoading(false)
     }
@@ -170,15 +211,24 @@ export default function Novels({ onSubmit, readOnly, zlibrary }: BooksSourceProp
       <fieldset disabled={busy} className={panel}>
         <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
           {(Object.keys(sources) as NovelSource[]).map(key => (
-            <button type="button" key={key} disabled={readOnly && key === 'ZLIBRARY' && !zlibrary} aria-pressed={source === key} onClick={() => {
-              if (source !== key) { reset(''); setSource(key) }
+            <button type="button" key={key} disabled={key === 'ZLIBRARY' && blocked} aria-pressed={source === key} onClick={() => {
+              if (source !== key) { reset(''); setNotice(''); setSource(key) }
             }} className={cn('flex-1 rounded-[10px] px-2 py-2 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60', source === key ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500')}>
-              {sources[key]}{readOnly && key === 'ZLIBRARY' && !zlibrary && '（未开放）'}
+              {sources[key]}{key === 'ZLIBRARY' && blocked && '（暂不可用）'}
             </button>
           ))}
         </div>
+        {readOnly && (blocked || (source === 'ZLIBRARY' && catalog?.available === false)) && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className={hint}>轻小说可独立查询。查看状态不会启动或重连服务，也不会发起搜索。</p>
+            <Button type="button" variant="outline" size="sm" disabled={checking} onClick={checkAccess}>
+              {checking ? '正在查询…' : '查看 Z-Library 开放状态'}
+            </Button>
+          </div>
+        )}
+        {notice && <p role="status" className={hint}>{notice}</p>}
         <SearchBar value={query} onChange={reset} onSubmit={search} isSubmitting={loading}
-          submitDisabled={loading || busy || !query.trim() || query.trim().length > 100}
+          submitDisabled={loading || busy || (source === 'ZLIBRARY' && (blocked || checking)) || !query.trim() || query.trim().length > 100}
           placeholder={source === 'LIGHT_NOVEL' ? '书名、作者或书目编号' : '输入小说名或作者'} />
         {readOnly && source === 'LIGHT_NOVEL' && <p className={hint}>仅浏览公开书目和分卷。书名、作者只查周访问榜、月访问榜和周票榜，不是全站搜索。输入书目编号可直接查询，不依赖榜单。</p>}
         {readOnly && source === 'ZLIBRARY' && <p className={hint}>使用专属浏览器检索 EPUB 版本，不开放下载。</p>}
@@ -188,9 +238,9 @@ export default function Novels({ onSubmit, readOnly, zlibrary }: BooksSourceProp
       </fieldset>
       {loading && <p role="status" className={panel}>正在查找书目…</p>}
       {catalog && !catalog.available && <section role="alert" className={panel}>
-        <WifiOff size={22} /><h2 className="text-lg font-semibold">{readOnly ? '未能确认书目' : '来源暂时不可用'}</h2>
+        <WifiOff size={22} /><h2 className="text-lg font-semibold">{sources[source]} 检索未完成</h2>
         <p className="text-sm text-slate-600">{catalog.message}</p>
-        <Button variant="outline" onClick={search}>重新检查</Button>
+        <Button variant="outline" disabled={source === 'ZLIBRARY' && (blocked || checking)} onClick={search}>重新搜索</Button>
       </section>}
       {catalog?.available && !catalog.books.length && <p role="status" className={panel}>当前范围内没有匹配的书目。{source === 'LIGHT_NOVEL' ? '可试其他译名，或输入书目编号直查。' : '请换个关键词试试。'}</p>}
       <div className="grid items-start gap-3.5 lg:grid-cols-2">
