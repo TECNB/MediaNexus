@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import {
   Activity,
+  BookOpen,
   Bot,
   CalendarDays,
   Captions,
@@ -40,6 +41,7 @@ const primaryItems: NavigationItem[] = [
 const adminPrimaryItems: NavigationItem[] = [
   { icon: LayoutGrid, label: '控制台', to: '/dashboard' },
   { icon: LibraryBig, label: '媒体库', to: '/media-library' },
+  { icon: BookOpen, label: '书库管理', to: '/books' },
   { icon: CalendarDays, label: '动漫追更', to: '/anime-follow' },
 ]
 
