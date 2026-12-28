@@ -15,6 +15,11 @@ export async function booksReadOnly(signal: AbortSignal) {
   return unpack(response.data) !== false
 }
 
+export async function manualMangaEnabled(signal: AbortSignal) {
+  const response = await javaApiClient.get<Response<boolean>>(`${root}/manual-manga`, { signal })
+  return unpack(response.data) === true
+}
+
 export async function booksBrowserSources(signal: AbortSignal) {
   const response = await javaApiClient.get<Response<string[]>>(`${root}/browser-sources`, { signal })
   const sources = unpack(response.data)

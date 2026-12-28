@@ -96,7 +96,7 @@ function Detail({ task, busy, resume }: { task: BooksTask; busy: boolean; resume
   )
 }
 
-export default function Tasks({ taskId, readOnly }: { taskId?: string; readOnly: boolean }) {
+export default function Tasks({ taskId, readOnly, manualManga }: { taskId?: string; readOnly: boolean; manualManga: boolean }) {
   const [tasks, setTasks] = useState<BooksTask[]>()
   const [error, setError] = useState('')
   const [resumeError, setResumeError] = useState('')
@@ -104,6 +104,7 @@ export default function Tasks({ taskId, readOnly }: { taskId?: string; readOnly:
   const [busy, setBusy] = useState(false)
   const mutation = useRef<AbortController>()
   const refresh = () => setRevision(value => value + 1)
+  const canResume = !readOnly || (manualManga && tasks?.[0]?.source === 'KXO' && !tasks[0].replaceExisting)
 
   useEffect(() => () => mutation.current?.abort(), [])
   useEffect(() => {
@@ -129,7 +130,7 @@ export default function Tasks({ taskId, readOnly }: { taskId?: string; readOnly:
   }, [taskId, revision, busy])
 
   async function resume(ordinal: number) {
-    if (!taskId || mutation.current) return
+    if (!taskId || !canResume || mutation.current) return
     const controller = new AbortController()
     mutation.current = controller
     setResumeError('')
@@ -155,7 +156,7 @@ export default function Tasks({ taskId, readOnly }: { taskId?: string; readOnly:
       {resumeError && <p role="alert" className="text-sm text-amber-800">{resumeError}</p>}
       {!tasks && !error && <p role="status">正在读取任务…</p>}
       {tasks?.length === 0 && <p className={cn(card, 'p-5 text-sm text-slate-500')}>还没有入库任务。选择漫画、小说或网盘文件后，会在这里显示进度。</p>}
-      {tasks && (taskId ? <Detail task={tasks[0]} busy={busy || readOnly} resume={resume} /> : tasks.map(task => <TaskRow key={task.taskId} task={task} />))}
+      {tasks && (taskId ? <Detail task={tasks[0]} busy={busy || !canResume} resume={resume} /> : tasks.map(task => <TaskRow key={task.taskId} task={task} />))}
     </section>
   )
 }

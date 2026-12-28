@@ -1,7 +1,7 @@
-export interface MangaBook {
-  bookId: string
-  title: string
-}
+export type MangaBook = { title: string; hasCover?: boolean } & (
+  | { bookId: string; candidateId?: null }
+  | { candidateId: string; bookId?: null }
+)
 
 export interface MangaVolume {
   itemId: string
@@ -18,7 +18,7 @@ export interface MangaPreference {
 }
 
 export interface MangaDetails {
-  catalog: { volumes: MangaVolume[]; remainingBytes: number | null; automaticEligible: boolean }
+  catalog: { volumes: MangaVolume[]; remainingBytes: number | null; automaticEligible: boolean; hasCover?: boolean }
   preference: MangaPreference
   automaticMessage: string
 }
