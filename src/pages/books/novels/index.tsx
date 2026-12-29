@@ -35,9 +35,10 @@ function Cover({ edition, small }: { edition: NovelEdition; small?: boolean }) {
 
 function BookCard({ book, busy, onSubmit }: { book: NovelBook; busy: boolean; onSubmit: BooksSourceProps['onSubmit'] }) {
   const [editionId, setEditionId] = useState(book.editions[0].itemId)
+  const [replaceExisting, setReplaceExisting] = useState(false)
   const edition = book.editions.find(row => row.itemId === editionId) ?? book.editions[0]
   const recommendation = book.editions.find(row => row.recommended)
-  const selection = { source: 'ZLIBRARY' as const, itemIds: [edition.itemId], replaceExisting: false }
+  const selection = { source: 'ZLIBRARY' as const, itemIds: [edition.itemId], replaceExisting }
   const canSubmit = singleNovel(selection, true)
   return (
     <section className={panel}>
@@ -51,7 +52,10 @@ function BookCard({ book, busy, onSubmit }: { book: NovelBook; busy: boolean; on
         </div>
       </div>
       <div className="space-y-2">
-        <SelectControl native aria-label="选择一个版本" disabled={busy} value={editionId} onChange={event => setEditionId(event.target.value)}>
+        <SelectControl native aria-label="选择一个版本" disabled={busy} value={editionId} onChange={event => {
+          setEditionId(event.target.value)
+          setReplaceExisting(false)
+        }}>
           {book.editions.map((row, index) => (
             <option key={row.itemId} value={row.itemId}>{index + 1}. {[row.label, row.language, row.size, row.recommended && '推荐'].filter(Boolean).join(' · ')}</option>
           ))}
@@ -59,10 +63,22 @@ function BookCard({ book, busy, onSubmit }: { book: NovelBook; busy: boolean; on
         <p className={hint}>{recommendation ? `推荐第 1 版：站点标注${recommendation.claims.join('、')}。` : '站点信息不足以区分优劣，请自行选择。'}优先完本、精校、排版，同等条件优先插画和设定。</p>
         <p className={hint}>当前版本：{edition.label} · {edition.claims.join('、') || '未标注质量'}</p>
       </div>
-      <p className={hint}>以上为站点信息，文件尚未实测。保留已有版本，获取后检查并发布到 Grimmory 小说书架。</p>
+      <p className={hint}>以上为站点信息，文件尚未实测。获取后检查并发布到 Grimmory 小说书架。</p>
+      <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 text-xs leading-5 text-slate-700">
+        <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-slate-900" disabled={busy}
+          checked={replaceExisting} onChange={event => setReplaceExisting(event.target.checked)} />
+        <span>
+          <strong className="font-medium text-slate-900">允许替换已有版本或忽略旧任务重下</strong>
+          <span className="block text-slate-500">
+            {replaceExisting
+              ? '已开启：将忽略历史失败/已完成任务记录；若书架已有同书将原子替换为新版本，可能再次消耗 Z-Library 下载额度。'
+              : '默认关闭：保留已有版本并拦截重复提交；如遇「已有任务」提示，可勾选此处重新提交或到任务页重下。'}
+          </span>
+        </span>
+      </label>
       <p className={hint}>已选 1 本 · {!edition.size ? '预计大小未知' : `站点标注 ${edition.size}`} · 加入小说书架</p>
       <Button className="h-11 w-full" disabled={busy || !canSubmit} onClick={() => void onSubmit(selection)}>
-        <CloudDownload size={16} />获取此版本
+        <CloudDownload size={16} />{replaceExisting ? '确认替换 / 重新获取此版本' : '获取此版本'}
       </Button>
     </section>
   )

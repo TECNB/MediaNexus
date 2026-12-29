@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { active, progress, redownloadOffer, representative } from '../src/pages/books/tasks/progress.ts'
+import { active, itemRedownloadOffer, progress, redownloadOffer, representative } from '../src/pages/books/tasks/progress.ts'
 import type { BooksItem, BooksTask } from '../src/types/books.ts'
 
 const item: BooksItem = {
@@ -45,4 +45,24 @@ test('多卷部分需处理时突出异常，不掩盖其余项目进度', () =>
   assert.equal(representative([done, item, review]), review)
   assert.equal(representative([done, item]), item)
   assert.equal(representative([done]), done)
+})
+
+test('小说与夸克任务在 DOWNLOAD 的 VERIFY/FAILED 且非进行中时开放单项目重下', () => {
+  const novelId = `nov_${'a'.repeat(32)}`
+  const novelOffer = { itemId: novelId, version: 2, status: 'AVAILABLE' } as const
+  const pausedNovel: BooksItem = { ...item, state: 'VERIFY', pending: false, redownload: novelOffer }
+  const novelTask: BooksTask = { taskId: 't-n', createdAt: 0, source: 'ZLIBRARY', replaceExisting: false, items: [pausedNovel] }
+  assert.equal(itemRedownloadOffer(novelTask, pausedNovel), novelOffer)
+  assert.equal(itemRedownloadOffer(novelTask, { ...pausedNovel, state: 'FAILED' }), novelOffer)
+  assert.equal(itemRedownloadOffer(novelTask, { ...pausedNovel, pending: true }), null)
+  assert.equal(itemRedownloadOffer(novelTask, { ...pausedNovel, stage: 'PUBLISH' }), null)
+  assert.equal(itemRedownloadOffer(novelTask, { ...pausedNovel, state: 'DONE' }), null)
+  assert.equal(itemRedownloadOffer({ ...novelTask, source: 'KXO' }, pausedNovel), null)
+
+  const quarkId = 'b'.repeat(64)
+  const quarkOffer = { itemId: quarkId, version: 3, status: 'AVAILABLE' } as const
+  const failedQuark: BooksItem = { ...item, state: 'FAILED', pending: false, redownload: quarkOffer }
+  const quarkTask: BooksTask = { taskId: 't-q', createdAt: 0, source: 'QUARK', replaceExisting: false, items: [failedQuark] }
+  assert.equal(itemRedownloadOffer(quarkTask, failedQuark), quarkOffer)
+  assert.equal(itemRedownloadOffer(quarkTask, { ...failedQuark, redownload: { ...quarkOffer, itemId: novelId } }), null)
 })

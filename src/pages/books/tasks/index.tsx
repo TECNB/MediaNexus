@@ -7,11 +7,11 @@ import { TaskProgress } from '@/components/task-center/task-progress'
 import { Button } from '@/components/ui/button'
 import { loadBooksTask, loadBooksTasks, redownloadVolume, resumeBooksItem } from '@/lib/api/books'
 import { cn } from '@/lib/utils'
-import type { BooksItem, BooksTask } from '@/types/books'
+import type { BooksItem, BooksRedownload, BooksSource, BooksTask } from '@/types/books'
 
 import Inspection from '../inspection'
 import { sourceNames } from '../sources'
-import { labels, progress, redownloadOffer, representative, stages } from './progress'
+import { itemRedownloadOffer, labels, progress, redownloadOffer, representative, stages } from './progress'
 
 function TaskHeading({ task }: { task: BooksTask }) {
   const done = task.items.filter(item => item.state === 'DONE').length
@@ -44,9 +44,16 @@ function TaskRow({ task }: { task: BooksTask }) {
   )
 }
 
-function ItemProgress({ item, busy, resume }: { item: BooksItem; busy: boolean; resume: (ordinal: number) => void }) {
+function ItemProgress({ source, item, busy, resume, itemOffer, onRedownload }: {
+  source: BooksSource; item: BooksItem; busy: boolean; resume: (ordinal: number) => void
+  itemOffer: BooksRedownload | null; onRedownload: (offer: BooksRedownload) => void
+}) {
+  const [confirming, setConfirming] = useState(false)
   const current = stages.indexOf(item.stage)
   const { tone, message, action } = progress(item)
+  useEffect(() => {
+    if (!itemOffer || busy) setConfirming(false)
+  }, [itemOffer, busy])
   return (
     <article className={cn(card, 'space-y-4 p-4 sm:p-5')}>
       <h3 className="text-sm font-semibold">第 {item.ordinal} 项 {item.sizeBytes != null && ` · ${(item.sizeBytes / 1048576).toFixed(2)} MB`}</h3>
@@ -69,22 +76,43 @@ function ItemProgress({ item, busy, resume }: { item: BooksItem; busy: boolean; 
       </ol>
       <div className={cn('flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm', tones[tone])}>
         <span role="status">{message}</span>
-        {action && <Button size="sm" variant="outline" disabled={busy} onClick={() => resume(item.ordinal)}>{action}</Button>}
+        <div className="flex flex-wrap items-center gap-2">
+          {action && <Button size="sm" variant="outline" disabled={busy} onClick={() => resume(item.ordinal)}>{action}</Button>}
+          {itemOffer && !confirming && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming(true)}>重新下载</Button>
+          )}
+        </div>
       </div>
+      {itemOffer && confirming && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2.5 text-xs leading-5 text-amber-950">
+          <p>
+            {source === 'ZLIBRARY'
+              ? '确认重新下载？将清理无效暂存并重新获取（若暂存已有完整文件则直接验书），可能再次消耗 Z-Library 当日下载额度。'
+              : '确认重新下载？将清理无效暂存并重新从夸克网盘拉取。'}
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming(false)}>取消</Button>
+            <Button size="sm" disabled={busy} onClick={() => { setConfirming(false); onRedownload(itemOffer) }}>确认重新下载</Button>
+          </div>
+        </div>
+      )}
     </article>
   )
 }
 
-function Detail({ task, busy, resume, offer, redownload }: {
+function Detail({ task, busy, resume, offer, redownload, onItemRedownload }: {
   task: BooksTask; busy: boolean; resume: (ordinal: number) => void
-  offer: BooksTask['redownload']; redownload: () => void
+  offer: BooksTask['redownload']; redownload: () => void; onItemRedownload: (itemOffer: BooksRedownload) => void
 }) {
   const reportKey = task.items.map(item => `${item.stage}:${item.state}`).join(',')
   return (
     <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_30%]">
       <div className="min-w-0 space-y-3">
         <div className={cn(card, 'p-4')}><TaskHeading task={task} /></div>
-        {task.items.map(item => <ItemProgress key={item.ordinal} item={item} busy={busy} resume={resume} />)}
+        {task.items.map(item => (
+          <ItemProgress key={item.ordinal} source={task.source} item={item} busy={busy} resume={resume}
+            itemOffer={itemRedownloadOffer(task, item)} onRedownload={onItemRedownload} />
+        ))}
         {offer?.status === 'AVAILABLE' && (
           <div className={cn(card, 'space-y-3 p-4 text-sm')}>
             <p>未找到原卷文件。核实结果不会重新申请；另行重下可能重复扣除 VIP 额度，且本任务仅限一次。</p>
@@ -100,7 +128,11 @@ function Detail({ task, busy, resume, offer, redownload }: {
         <p className="flex items-center gap-2"><LibraryBig size={16} />
           {task.source === 'QUARK' ? '按文件检查结果加入漫画或小说书架' : task.source === 'KXO' ? '漫画书架' : '小说书架'}
         </p>
-        <p className="text-xs leading-5 text-slate-500">{task.replaceExisting ? '无法保留进度、书签或批注时停止升级。' : '遇到不同版本时保留原件，其他项目继续。'}</p>
+        <p className="text-xs leading-5 text-slate-500">
+          {task.replaceExisting
+            ? (task.source === 'ZLIBRARY' ? '书架已有同书时将原子替换为新版本。' : '无法保留进度、书签或批注时停止升级。')
+            : '遇到不同版本时保留原件，其他项目继续。'}
+        </p>
         <Link className="inline-block underline" to="/books/sources">查看来源状态</Link>
       </aside>
     </div>
@@ -171,6 +203,11 @@ export default function Tasks({ taskId, enabled, kxoEnabled }: { taskId?: string
     void mutate(signal => redownloadVolume(taskId, offer.itemId, offer.version, signal), '重下结果尚未确认，请更新进度或核实结果，不要重复申请。')
   }
 
+  function redownloadItem(itemOffer: BooksRedownload) {
+    if (!taskId || mutation.current || itemOffer.status !== 'AVAILABLE') return
+    void mutate(signal => redownloadVolume(taskId, itemOffer.itemId, itemOffer.version, signal), '重新下载请求未确认，请更新进度后再试。')
+  }
+
   return (
     <section className="space-y-3" aria-busy={busy}>
       <div className="flex items-center justify-between gap-2">
@@ -181,7 +218,7 @@ export default function Tasks({ taskId, enabled, kxoEnabled }: { taskId?: string
       {resumeError && <p role="alert" className="text-sm text-amber-800">{resumeError}</p>}
       {!tasks && !error && <p role="status">正在读取任务…</p>}
       {tasks?.length === 0 && <p className={cn(card, 'p-5 text-sm text-slate-500')}>还没有入库任务。选择漫画、小说或网盘文件后，会在这里显示进度。</p>}
-      {tasks && (taskId ? <Detail task={tasks[0]} busy={busy || !canResume} resume={resume} offer={offer} redownload={redownload} /> : tasks.map(task => <TaskRow key={task.taskId} task={task} />))}
+      {tasks && (taskId ? <Detail task={tasks[0]} busy={busy || !canResume} resume={resume} offer={offer} redownload={redownload} onItemRedownload={redownloadItem} /> : tasks.map(task => <TaskRow key={task.taskId} task={task} />))}
     </section>
   )
 }

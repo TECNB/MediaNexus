@@ -13,6 +13,12 @@ export interface BooksSourceProps {
 export type BooksStage = 'DOWNLOAD' | 'INSPECT' | 'PUBLISH' | 'REFRESH'
 export type BooksState = 'QUEUED' | 'RUNNING' | 'VERIFY' | 'REVIEW' | 'FAILED' | 'BLOCKED' | 'DONE'
 
+export interface BooksRedownload {
+  itemId: string
+  version: number
+  status: 'AVAILABLE' | 'RECOVER' | 'USED'
+}
+
 export interface BooksItem {
   ordinal: number
   stage: BooksStage
@@ -20,6 +26,7 @@ export interface BooksItem {
   pending: boolean
   elapsedMs: Record<BooksStage, number>
   sizeBytes: number | null
+  redownload?: BooksRedownload | null
 }
 
 export interface BooksTask {
@@ -28,11 +35,7 @@ export interface BooksTask {
   createdAt: number
   replaceExisting: boolean
   items: BooksItem[]
-  redownload?: {
-    itemId: string
-    version: number
-    status: 'AVAILABLE' | 'RECOVER' | 'USED'
-  } | null
+  redownload?: BooksRedownload | null
 }
 
 export interface BooksSourceStatus {

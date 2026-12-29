@@ -13,6 +13,16 @@ export function redownloadOffer(task: BooksTask, manualManga: boolean) {
   return offer
 }
 
+export function itemRedownloadOffer(task: BooksTask, item: BooksItem) {
+  const offer = item.redownload
+  if ((task.source !== 'ZLIBRARY' && task.source !== 'QUARK')
+    || item.stage !== 'DOWNLOAD' || (item.state !== 'VERIFY' && item.state !== 'FAILED')
+    || item.pending !== false || !offer || offer.status !== 'AVAILABLE'
+    || !Number.isSafeInteger(offer.version) || offer.version <= 0) return null
+  const validId = task.source === 'ZLIBRARY' ? /^nov_[a-f0-9]{32}$/.test(offer.itemId) : /^[a-f0-9]{64}$/.test(offer.itemId)
+  return validId ? offer : null
+}
+
 export function active(item: BooksItem) {
   return item.state === 'QUEUED' || item.state === 'RUNNING'
 }
