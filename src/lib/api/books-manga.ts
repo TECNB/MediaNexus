@@ -1,4 +1,5 @@
 import { javaApiClient } from '@/lib/java-api'
+import { decodeCoverDataUrl } from '@/pages/books/manga/cover'
 import type { MangaBook, MangaDetails, MangaPreference } from '@/types/books-manga'
 
 const root = '/api/v1/books/manga'
@@ -46,9 +47,7 @@ export async function mangaCover(book: MangaBook | string, signal: AbortSignal) 
   try {
     if (signal.aborted) return null
     const { base64 } = await request<{ base64: string }>('cover', signal, params)
-    if (typeof base64 !== 'string' || base64.length > 1398104 || !/^\/9j\/[a-zA-Z0-9+/]*={0,2}$/.test(base64)) return null
-    const bytes = atob(base64)
-    return bytes.length <= 1024 ** 2 && bytes.endsWith('\xff\xd9') ? `data:image/jpeg;base64,${base64}` : null
+    return decodeCoverDataUrl(base64)
   } finally {
     const next = waiting.shift()
     if (next) next()

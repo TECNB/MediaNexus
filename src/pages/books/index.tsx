@@ -7,6 +7,7 @@ import { getJavaErrorMessage } from '@/lib/java-api'
 import { cn } from '@/lib/utils'
 import type { BooksSelection } from '@/types/books'
 
+import { createIdempotencyKey } from './idempotency'
 import Manga from './manga'
 import Novels from './novels'
 import Quark from './quark'
@@ -51,9 +52,11 @@ export function BooksPage() {
     request.current = controller
     setPending(true)
     setError('')
+    let sent = false
     try {
       const fingerprint = JSON.stringify([selection.source, selection.itemIds, !!selection.replaceExisting])
-      if (last.current?.fingerprint !== fingerprint) last.current = { fingerprint, key: crypto.randomUUID() }
+      if (last.current?.fingerprint !== fingerprint) last.current = { fingerprint, key: createIdempotencyKey() }
+      sent = true
       const task = await submitBooks(selection, last.current.key, controller.signal)
       if (!controller.signal.aborted) {
         last.current = undefined
@@ -62,7 +65,8 @@ export function BooksPage() {
     } catch (failure) {
       const message = getJavaErrorMessage(failure)
       if (!controller.signal.aborted) setError(message && /[\u4e00-\u9fff]/.test(message)
-        ? message : '提交结果尚未确认。请先查看任务，或用原选择重试。')
+        ? message
+        : sent ? '提交结果尚未确认。请先查看任务，或用原选择重试。' : '提交前发生异常，请求尚未发出，请重试。')
       throw failure
     } finally {
       if (request.current === controller) {
