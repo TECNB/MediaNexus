@@ -5,13 +5,13 @@ import { Link } from 'react-router-dom'
 import { card, duration, tones } from '@/components/task-center/execution-format'
 import { TaskProgress } from '@/components/task-center/task-progress'
 import { Button } from '@/components/ui/button'
-import { loadBooksTask, loadBooksTasks, resumeBooksItem } from '@/lib/api/books'
+import { loadBooksTask, loadBooksTasks, redownloadVolume, resumeBooksItem } from '@/lib/api/books'
 import { cn } from '@/lib/utils'
 import type { BooksItem, BooksTask } from '@/types/books'
 
 import Inspection from '../inspection'
 import { sourceNames } from '../sources'
-import { labels, progress, representative, stages } from './progress'
+import { labels, progress, redownloadOffer, representative, stages } from './progress'
 
 function TaskHeading({ task }: { task: BooksTask }) {
   const done = task.items.filter(item => item.state === 'DONE').length
@@ -75,13 +75,24 @@ function ItemProgress({ item, busy, resume }: { item: BooksItem; busy: boolean; 
   )
 }
 
-function Detail({ task, busy, resume }: { task: BooksTask; busy: boolean; resume: (ordinal: number) => void }) {
+function Detail({ task, busy, resume, offer, redownload }: {
+  task: BooksTask; busy: boolean; resume: (ordinal: number) => void
+  offer: BooksTask['redownload']; redownload: () => void
+}) {
   const reportKey = task.items.map(item => `${item.stage}:${item.state}`).join(',')
   return (
     <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_30%]">
       <div className="min-w-0 space-y-3">
         <div className={cn(card, 'p-4')}><TaskHeading task={task} /></div>
         {task.items.map(item => <ItemProgress key={item.ordinal} item={item} busy={busy} resume={resume} />)}
+        {offer?.status === 'AVAILABLE' && (
+          <div className={cn(card, 'space-y-3 p-4 text-sm')}>
+            <p>未找到原卷文件。核实结果不会重新申请；另行重下可能重复扣除 VIP 额度，且本任务仅限一次。</p>
+            <Button variant="outline" disabled={busy} onClick={redownload}>重新下载一次</Button>
+          </div>
+        )}
+        {offer?.status === 'USED' && <p role="status" className="text-sm">重下机会已使用，请只核实结果，不要重新提交。</p>}
+        {offer?.status === 'RECOVER' && <p role="status" className="text-sm">已找到原卷文件，请核实结果，无需重新下载。</p>}
         {task.items.some(item => item.stage !== 'DOWNLOAD') && <Inspection taskId={task.taskId} key={reportKey} />}
       </div>
       <aside className={cn(card, 'space-y-3 p-4 text-sm')}>
@@ -105,6 +116,7 @@ export default function Tasks({ taskId, readOnly, manualManga }: { taskId?: stri
   const mutation = useRef<AbortController>()
   const refresh = () => setRevision(value => value + 1)
   const canResume = !readOnly || (manualManga && tasks?.[0]?.source === 'KXO' && !tasks[0].replaceExisting)
+  const offer = taskId && tasks?.[0]?.taskId === taskId && !error ? redownloadOffer(tasks[0], manualManga) : null
 
   useEffect(() => () => mutation.current?.abort(), [])
   useEffect(() => {
@@ -129,21 +141,34 @@ export default function Tasks({ taskId, readOnly, manualManga }: { taskId?: stri
     return () => { controller.abort(); window.clearTimeout(timer) }
   }, [taskId, revision, busy])
 
-  async function resume(ordinal: number) {
-    if (!taskId || !canResume || mutation.current) return
+  async function mutate(send: (signal: AbortSignal) => Promise<BooksTask>, failure: string) {
+    if (!canResume || mutation.current) return
     const controller = new AbortController()
     mutation.current = controller
     setResumeError('')
     setBusy(true)
     try {
-      const task = await resumeBooksItem(taskId, ordinal, controller.signal)
+      const task = await send(controller.signal)
       if (!controller.signal.aborted) { setTasks([task]); setError('') }
     } catch {
-      if (!controller.signal.aborted) setResumeError('恢复请求未确认，请核对提交人权限和最新进度。')
+      if (!controller.signal.aborted) {
+        setTasks(rows => rows?.map(row => ({ ...row, redownload: null })))
+        setResumeError(failure)
+      }
     } finally {
       mutation.current = undefined
       if (!controller.signal.aborted) setBusy(false)
     }
+  }
+
+  function resume(ordinal: number) {
+    if (taskId) void mutate(signal => resumeBooksItem(taskId, ordinal, signal), '恢复请求未确认，请核对提交人权限和最新进度。')
+  }
+
+  function redownload() {
+    if (!taskId || mutation.current || offer?.status !== 'AVAILABLE') return
+    if (!window.confirm(`确认重新下载原任务的这一卷（${offer.itemId}）？上次申请可能已扣额，本次可能再次扣除 VIP 额度。仅能重下一次，即使超时也不会自动重发。`)) return
+    void mutate(signal => redownloadVolume(taskId, offer.itemId, offer.version, signal), '重下结果尚未确认，请更新进度或核实结果，不要重复申请。')
   }
 
   return (
@@ -156,7 +181,7 @@ export default function Tasks({ taskId, readOnly, manualManga }: { taskId?: stri
       {resumeError && <p role="alert" className="text-sm text-amber-800">{resumeError}</p>}
       {!tasks && !error && <p role="status">正在读取任务…</p>}
       {tasks?.length === 0 && <p className={cn(card, 'p-5 text-sm text-slate-500')}>还没有入库任务。选择漫画、小说或网盘文件后，会在这里显示进度。</p>}
-      {tasks && (taskId ? <Detail task={tasks[0]} busy={busy || !canResume} resume={resume} /> : tasks.map(task => <TaskRow key={task.taskId} task={task} />))}
+      {tasks && (taskId ? <Detail task={tasks[0]} busy={busy || !canResume} resume={resume} offer={offer} redownload={redownload} /> : tasks.map(task => <TaskRow key={task.taskId} task={task} />))}
     </section>
   )
 }

@@ -28,6 +28,11 @@ export interface BooksTask {
   createdAt: number
   replaceExisting: boolean
   items: BooksItem[]
+  redownload?: {
+    itemId: string
+    version: number
+    status: 'AVAILABLE' | 'RECOVER' | 'USED'
+  } | null
 }
 
 export interface BooksSourceStatus {

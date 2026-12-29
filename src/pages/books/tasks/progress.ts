@@ -1,7 +1,17 @@
-import type { BooksItem, BooksStage } from '@/types/books'
+import type { BooksItem, BooksStage, BooksTask } from '@/types/books'
 
 export const stages: BooksStage[] = ['DOWNLOAD', 'INSPECT', 'PUBLISH', 'REFRESH']
 export const labels = { DOWNLOAD: '获取文件', INSPECT: '检查文件', PUBLISH: '加入书库', REFRESH: '更新书架' }
+
+export function redownloadOffer(task: BooksTask, manualManga: boolean) {
+  const item = task.items[0]
+  const offer = task.redownload
+  if (!manualManga || task.source !== 'KXO' || task.replaceExisting !== false || task.items.length !== 1
+    || item.ordinal !== 1 || item.state !== 'VERIFY' || item.stage !== 'DOWNLOAD' || item.pending !== false
+    || item.sizeBytes != null || !offer || !/^KXO:[1-9]\d{0,11}:[1-9]\d{0,11}$/.test(offer.itemId)
+    || !Number.isSafeInteger(offer.version) || offer.version <= 0) return null
+  return offer
+}
 
 export function active(item: BooksItem) {
   return item.state === 'QUEUED' || item.state === 'RUNNING'

@@ -50,6 +50,13 @@ export async function resumeBooksItem(taskId: string, ordinal: number, signal: A
   return unpack(response.data)
 }
 
+export async function redownloadVolume(taskId: string, itemId: string, version: number, signal: AbortSignal) {
+  const response = await javaApiClient.post<Response<BooksTask>>(
+    `${root}/tasks/${encodeURIComponent(taskId)}/redownload`, { itemId, version, acceptDuplicateCharge: true }, { signal },
+  )
+  return unpack(response.data)
+}
+
 export async function checkBooksSource(source: BooksSourceStatus['source'], signal: AbortSignal) {
   const response = await javaApiClient.get<Response<BooksSourceStatus>>(`${root}/sources/${source}`, { signal })
   return unpack(response.data)
