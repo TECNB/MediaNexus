@@ -12,7 +12,6 @@ import {
   RefreshCw,
   Save,
   ShieldCheck,
-  ListVideo,
 } from 'lucide-react'
 
 import { OperationalLogPanel } from '@/components/operation-log/operational-log-panel'
@@ -25,7 +24,6 @@ import {
   listJavdbAutomationRuns,
   startJavdbDryRun,
   startJavdbExecution,
-  syncJavdbPlaylists,
   updateJavdbAutomationConfig,
   updateJavdbCookie,
   updateJavdbTopCookie,
@@ -451,7 +449,6 @@ export function AutomationPage() {
   const [topYear, setTopYear] = useState(new Date().getFullYear())
   const [topLimit, setTopLimit] = useState(10)
   const [configForm, setConfigForm] = useState<UpdateJavdbAutomationConfigPayload | null>(null)
-  const [playlistSyncing, setPlaylistSyncing] = useState(false)
 
   const loadOverview = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -508,22 +505,6 @@ export function AutomationPage() {
       setSelectedRun(await getJavdbAutomationRun(runId))
     } catch (error) {
       setActionMessage(getJavaErrorMessage(error) ?? (error instanceof Error ? error.message : '运行详情加载失败'))
-    }
-  }, [])
-
-  const handlePlaylistSync = useCallback(async () => {
-    setPlaylistSyncing(true)
-    setActionMessage(null)
-    try {
-      const result = await syncJavdbPlaylists()
-      setOverview((current) => current ? { ...current, playlist_sync: result } : current)
-      setActionStatus('success')
-      setActionMessage(`Emby 同步完成：播放列表新增 ${result.added_count}。`)
-    } catch (error) {
-      setActionStatus('error')
-      setActionMessage(getJavaErrorMessage(error) ?? (error instanceof Error ? error.message : 'Emby 同步失败'))
-    } finally {
-      setPlaylistSyncing(false)
     }
   }, [])
 
@@ -1045,6 +1026,7 @@ export function AutomationPage() {
           ) : null}
         </section>
 
+        {/* 禁止恢复播放列表同步。创建私人列表也会重新收录旧公共清单，泄露 Adult 封面。
         <section className="rounded-2xl bg-white p-5 shadow-shell ring-1 ring-slate-200">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex min-w-0 items-start gap-3">
@@ -1106,6 +1088,7 @@ export function AutomationPage() {
             <p className="mt-4 border-t border-slate-100 pt-4 text-sm text-slate-500">尚未执行 Emby 播放列表同步。</p>
           )}
         </section>
+        */}
 
         {selectedRun ? (
           <section>
