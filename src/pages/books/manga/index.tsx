@@ -84,12 +84,12 @@ function Subscriptions({ open }: { open: (book: MangaBook) => void }) {
   </details>
 }
 
-function Picker({ details, onSubmit, onBusy, manualManga }: BooksSourceProps & {
-  details: MangaDetails; onBusy: (value: boolean) => void; manualManga: boolean
+function Picker({ details, onSubmit, onBusy }: BooksSourceProps & {
+  details: MangaDetails; onBusy: (value: boolean) => void
 }) {
   const { volumes, remainingBytes, automaticEligible } = details.catalog
   const [group, setGroup] = useState<Group>('VOLUME')
-  const [selected, setSelected] = useState(() => !manualManga && automaticEligible
+  const [selected, setSelected] = useState(() => automaticEligible
     ? volumes.filter(volume => volume.group === 'VOLUME' && volume.stock === 'MISSING').map(volume => volume.itemId) : [])
   const [upgrade, setUpgrade] = useState<MangaVolume | null>(null)
   const [pending, setPending] = useState(false)
@@ -126,19 +126,18 @@ function Picker({ details, onSubmit, onBusy, manualManga }: BooksSourceProps & {
 
   return <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
     <section className={cn(panel, 'space-y-4')}>
-      {!manualManga && <><div className="flex flex-wrap gap-4 text-sm">
+      <div className="flex flex-wrap gap-4 text-sm">
         {(['follow', 'autoDownload'] as const).map(key => <label key={key} className="flex min-h-10 items-center gap-2">
           <input type="checkbox" disabled={pending} checked={preference[key]} onChange={() => change(key)} />
           {key === 'follow' ? '自动追更' : '高清自动下载'}
         </label>)}
       </div>
-      <p className={muted} role="status">{message || '只追更不会下载。高清自动下载默认关闭，开启后只补新增正卷。'}</p></>}
+      <p className={muted} role="status">{message || '只追更不会下载。高清自动下载默认关闭，开启后只补新增正卷。'}</p>
       <div className="flex border-b">{(Object.keys(groups) as Group[]).map(key =>
         <button key={key} type="button" aria-pressed={group === key} disabled={pending}
           onClick={() => { setGroup(key); setUpgrade(null); setError('') }}
           className={cn('flex-1 border-b-2 py-3 text-sm font-medium transition-colors', group === key ? 'border-primary' : 'border-transparent text-muted-foreground')}>{groups[key]}</button>)}</div>
-      <p className={muted}>{manualManga ? '请手动勾选缺少的卷次，仅提交当前分组的选择。'
-        : !automaticEligible ? '书架为空或部分来源未核实，已停止预选和自动下载。请手动勾选可用卷次。'
+      <p className={muted}>{!automaticEligible ? '书架为空或部分来源未核实，已停止预选和自动下载。请手动勾选可用卷次。'
         : group === 'VOLUME' ? '只预选书架确认缺少的正卷。' : `仅提交本页勾选的${groups[group]}，不包含其他分组。`}</p>
       {visible.some(volume => volume.stock === 'UNKNOWN') && <p role="alert">暂时无法核对库存，未确认的卷不能下载。</p>}
       {!visible.length && <p className={muted}>暂时没有可查看的{groups[group]}。</p>}
@@ -149,12 +148,12 @@ function Picker({ details, onSubmit, onBusy, manualManga }: BooksSourceProps & {
           <span>{volume.label}<span className="block text-xs text-muted-foreground">{stocks[volume.stock]}</span></span>
         </label>
         <span className={muted}>{size([volume])}</span>
-        {!manualManga && volume.stock === 'OTHER' && <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setUpgrade(upgrade === volume ? null : volume)}>{upgrade === volume ? '取消升级' : '手动升级'}</Button>}
+        {volume.stock === 'OTHER' && <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setUpgrade(upgrade === volume ? null : volume)}>{upgrade === volume ? '取消升级' : '手动升级'}</Button>}
       </div>)}</div>
     </section>
     <aside className={cn(panel, 'space-y-3 text-sm lg:sticky lg:top-20')}>
       <p className="flex justify-between"><strong>已选 {chosen.length} 项</strong>漫画书架</p>
-      {manualManga && <p className={muted}>确认后将使用 KXO 下载额度，检查通过后发布到 Komga。书架首页可读取才算完成。</p>}
+      <p className={muted}>确认后将使用 KXO 下载额度，检查通过后发布到 Komga 并自动同步到 Suwayomi 收藏。</p>
       {warning && <p role="alert">{warning}</p>}
       <p className="flex justify-between">预计大小<span>{size(chosen)}</span></p>
       <p className={muted}>{remainingBytes == null ? '剩余额度未知' : `剩余额度 ${(remainingBytes / 1024 ** 2).toFixed(1)} MB`} · EPUB</p>
@@ -169,7 +168,7 @@ function Picker({ details, onSubmit, onBusy, manualManga }: BooksSourceProps & {
   </div>
 }
 
-export default function Manga({ onSubmit, readOnly, manualManga }: BooksSourceProps & { readOnly: boolean; manualManga: boolean }) {
+export default function Manga({ onSubmit }: BooksSourceProps) {
   const [query, setQuery] = useState('')
   const [books, setBooks] = useState<MangaBook[] | null>(null)
   const [active, setActive] = useState<MangaBook | null>(null)
@@ -211,19 +210,13 @@ export default function Manga({ onSubmit, readOnly, manualManga }: BooksSourcePr
         <Cover key={active.bookId ?? active.candidateId} book={active} details={details} loading={loading} />
         <h2 className="text-lg font-semibold">{active.title}</h2>
       </div>
-      {details && (readOnly && !manualManga ? <section className={panel}>
-        <p className={muted}>仅查看分卷和书架库存，不会消耗下载额度。</p>
-        {!details.catalog.volumes.length && <p className={muted}>没有可查看的分卷。</p>}
-        <ul className="divide-y text-sm">{details.catalog.volumes.map(volume => <li className="flex justify-between gap-3 py-3" key={volume.itemId}>
-          <span>{groups[volume.group]} · {volume.label}</span><span className={muted}>{stocks[volume.stock]}</span>
-        </li>)}</ul>
-      </section> : <Picker details={details} onSubmit={onSubmit} onBusy={setBusy} manualManga={manualManga} />)}
+      {details && <Picker details={details} onSubmit={onSubmit} onBusy={setBusy} />}
     </> : <>
       <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (query.trim() && !loading) void load(null) }}>
         <input type="search" aria-label="漫画名称" placeholder="搜索漫画名或其他译名" className="min-w-0 flex-1 rounded-xl border bg-background px-3 text-sm" maxLength={80} value={query} onChange={event => setQuery(event.target.value)} />
         <Button disabled={!query.trim() || loading}><Search size={16} />搜索</Button>
       </form>
-      {!readOnly && <Subscriptions open={book => void load(book)} />}
+      <Subscriptions open={book => void load(book)} />
       {books && <p className={muted}>{books.length ? `${books.length} 部漫画 · KXO` : '没有找到漫画，试试其他译名。'}</p>}
       <div className="grid gap-3 lg:grid-cols-2">{books?.map(book => <article key={book.bookId ?? book.candidateId} className={cn(panel, 'flex items-center gap-4')}>
         <Cover book={book} />

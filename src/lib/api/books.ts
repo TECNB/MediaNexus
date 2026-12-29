@@ -5,25 +5,20 @@ const root = '/api/v1/books'
 
 interface Response<T> { code: number; data: T | null }
 
+export interface BooksConfig {
+  enabled: boolean
+  sources: string[]
+}
+
 function unpack<T>({ data, code }: Response<T>) {
   if (code !== 200 || data == null) throw new Error('书库请求未确认')
   return data
 }
 
-export async function booksReadOnly(signal: AbortSignal) {
-  const response = await javaApiClient.get<Response<boolean>>(`${root}/read-only`, { signal })
-  return unpack(response.data) !== false
-}
-
-export async function manualMangaEnabled(signal: AbortSignal) {
-  const response = await javaApiClient.get<Response<boolean>>(`${root}/manual-manga`, { signal })
-  return unpack(response.data) === true
-}
-
-export async function booksBrowserSources(signal: AbortSignal) {
-  const response = await javaApiClient.get<Response<string[]>>(`${root}/browser-sources`, { signal })
-  const sources = unpack(response.data)
-  return Array.isArray(sources) ? sources : []
+export async function booksConfig(signal: AbortSignal): Promise<BooksConfig> {
+  const response = await javaApiClient.get<Response<BooksConfig>>(`${root}/config`, { signal })
+  const config = unpack(response.data)
+  return { enabled: config.enabled === true, sources: Array.isArray(config.sources) ? config.sources : [] }
 }
 
 export async function submitBooks(selection: BooksSelection, key: string, signal: AbortSignal) {

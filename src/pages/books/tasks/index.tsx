@@ -107,7 +107,7 @@ function Detail({ task, busy, resume, offer, redownload }: {
   )
 }
 
-export default function Tasks({ taskId, readOnly, manualManga }: { taskId?: string; readOnly: boolean; manualManga: boolean }) {
+export default function Tasks({ taskId, enabled, kxoEnabled }: { taskId?: string; enabled: boolean; kxoEnabled: boolean }) {
   const [tasks, setTasks] = useState<BooksTask[]>()
   const [error, setError] = useState('')
   const [resumeError, setResumeError] = useState('')
@@ -115,8 +115,8 @@ export default function Tasks({ taskId, readOnly, manualManga }: { taskId?: stri
   const [busy, setBusy] = useState(false)
   const mutation = useRef<AbortController>()
   const refresh = () => setRevision(value => value + 1)
-  const canResume = !readOnly || (manualManga && tasks?.[0]?.source === 'KXO' && !tasks[0].replaceExisting)
-  const offer = taskId && tasks?.[0]?.taskId === taskId && !error ? redownloadOffer(tasks[0], manualManga) : null
+  const canResume = enabled
+  const offer = taskId && tasks?.[0]?.taskId === taskId && !error ? redownloadOffer(tasks[0], kxoEnabled) : null
 
   useEffect(() => () => mutation.current?.abort(), [])
   useEffect(() => {
