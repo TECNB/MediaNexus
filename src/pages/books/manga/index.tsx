@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ArrowLeft, BookOpen, CloudDownload, Loader2, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { mangaCover, mangaSubscriptions, readManga, saveManga, searchManga } from '@/lib/api/books-manga'
 import { cn } from '@/lib/utils'
 import type { BooksSourceProps } from '@/types/books'
 import type { MangaBook, MangaDetails, MangaVolume } from '@/types/books-manga'
+import OnlineManga from './online'
 import { quotaWarning } from './quota'
 
 const panel = 'rounded-2xl border bg-card p-4 shadow-sm sm:p-5'
@@ -168,7 +170,7 @@ function Picker({ details, onSubmit, onBusy }: BooksSourceProps & {
   </div>
 }
 
-export default function Manga({ onSubmit }: BooksSourceProps) {
+function KxoManga({ onSubmit }: BooksSourceProps) {
   const [query, setQuery] = useState('')
   const [books, setBooks] = useState<MangaBook[] | null>(null)
   const [active, setActive] = useState<MangaBook | null>(null)
@@ -227,4 +229,51 @@ export default function Manga({ onSubmit }: BooksSourceProps) {
     {loading && <p role="status" className={muted}>{active ? '正在核对书架和分卷…' : '正在找书…'}</p>}
     {error && <div role="alert" className="space-x-2 text-sm">{error}<Button variant="outline" size="sm" onClick={() => void load(active)}>重试</Button></div>}
   </div>
+}
+
+export default function Manga({ onSubmit, kxoEnabled = true }: BooksSourceProps & { kxoEnabled?: boolean }) {
+  const [mode, setMode] = useState<'kxo' | 'online'>(() => (kxoEnabled ? 'kxo' : 'online'))
+
+  return (
+    <div className="space-y-4">
+      <div role="tablist" aria-label="漫画模式切换" className="inline-flex rounded-xl bg-slate-100 p-1 text-sm">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'kxo'}
+          onClick={() => setMode('kxo')}
+          className={cn(
+            'rounded-[10px] px-3 py-1.5 text-[13px] font-medium transition-colors',
+            mode === 'kxo' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-900',
+          )}
+        >
+          高清本地（KXO）
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'online'}
+          onClick={() => setMode('online')}
+          className={cn(
+            'rounded-[10px] px-3 py-1.5 text-[13px] font-medium transition-colors',
+            mode === 'online' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-900',
+          )}
+        >
+          在线追更（Suwayomi）
+        </button>
+      </div>
+
+      {mode === 'kxo' ? (
+        kxoEnabled ? (
+          <KxoManga onSubmit={onSubmit} />
+        ) : (
+          <p className="rounded-xl bg-slate-50 p-4 text-sm">
+            漫画来源（KXO）未启用。<Link className="underline" to="/books/sources">查看来源状态</Link>
+          </p>
+        )
+      ) : (
+        <OnlineManga />
+      )}
+    </div>
+  )
 }

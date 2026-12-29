@@ -98,8 +98,8 @@ export function BooksPage() {
         {error} <Link className="underline" to="/books/tasks">查看任务</Link>
       </div>}
       {pending && <p role="status" className="text-sm text-slate-600">正在核对选择和已有版本…</p>}
-      {active === 'manga' && (has('KXO') ? <Manga onSubmit={submit} /> : <p className="rounded-xl bg-slate-50 p-4 text-sm">
-        漫画来源（KXO）未启用。<Link className="underline" to="/books/sources">查看来源状态</Link>
+      {active === 'manga' && (enabled ? <Manga kxoEnabled={has('KXO')} onSubmit={submit} /> : <p className="rounded-xl bg-slate-50 p-4 text-sm">
+        书库功能未启用。<Link className="underline" to="/books/sources">查看来源状态</Link>
       </p>)}
       {active === 'novels' && <Novels zlibrary={has('ZLIBRARY')} lightNovel={has('LIGHT_NOVEL')} onSubmit={submit} />}
       {active === 'quark' && (has('QUARK') ? <Quark onSubmit={submit} /> : <p className="rounded-xl bg-slate-50 p-4 text-sm">

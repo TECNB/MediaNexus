@@ -1,10 +1,19 @@
 import { javaApiClient } from '@/lib/java-api'
 import { decodeCoverDataUrl } from '@/pages/books/manga/cover'
-import type { MangaBook, MangaDetails, MangaPreference } from '@/types/books-manga'
+import { decodeOnlineCoverDataUrl } from '@/pages/books/manga/online-helpers'
+import type {
+  MangaBook,
+  MangaDetails,
+  MangaPreference,
+  OnlineMangaInspect,
+  OnlineMangaSource,
+  OnlineSearchResponse,
+  OnlineSubscribeResult,
+} from '@/types/books-manga'
 
 const root = '/api/v1/books/manga'
 
-async function request<T>(path: string, signal: AbortSignal, params?: Record<string, string>, data?: MangaPreference) {
+async function request<T>(path: string, signal: AbortSignal, params?: Record<string, string>, data?: unknown) {
   const response = await javaApiClient.request<{ code: number; data: T | null }>({
     url: `${root}/${path}`, method: data ? 'PUT' : 'GET', params, data, signal,
   })
@@ -54,3 +63,35 @@ export async function mangaCover(book: MangaBook | string, signal: AbortSignal) 
     else activeCovers--
   }
 }
+
+export const onlineMangaSources = (signal: AbortSignal) =>
+  request<{ sources: OnlineMangaSource[] }>('online/sources', signal)
+
+export const searchOnlineManga = (query: string, sourceIds: string[], signal: AbortSignal) => {
+  const params: Record<string, string> = { query }
+  if (sourceIds.length > 0) params.sourceIds = sourceIds.join(',')
+  return request<OnlineSearchResponse>('online/search', signal, params)
+}
+
+export async function onlineMangaCover(mangaId: number, signal: AbortSignal) {
+  if (!Number.isInteger(mangaId) || mangaId <= 0) return null
+  if (activeCovers >= 3) await new Promise<void>(resolve => waiting.push(resolve))
+  else activeCovers++
+  try {
+    if (signal.aborted) return null
+    const { base64, contentType } = await request<{ base64: string; contentType?: string }>(
+      'online/cover', signal, { mangaId: String(mangaId) },
+    )
+    return decodeOnlineCoverDataUrl(base64, contentType)
+  } finally {
+    const next = waiting.shift()
+    if (next) next()
+    else activeCovers--
+  }
+}
+
+export const inspectOnlineManga = (mangaId: number, signal: AbortSignal) =>
+  request<OnlineMangaInspect>('online/inspect', signal, { mangaId: String(mangaId) })
+
+export const subscribeOnlineManga = (mangaId: number, subscribe: boolean, signal: AbortSignal) =>
+  request<OnlineSubscribeResult>('online/subscribe', signal, undefined, { mangaId, subscribe })
