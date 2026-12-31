@@ -155,10 +155,10 @@ function Picker({ details, onSubmit, onBusy }: BooksSourceProps & {
     </section>
     <aside className={cn(panel, 'space-y-3 text-sm lg:sticky lg:top-20')}>
       <p className="flex justify-between"><strong>已选 {chosen.length} 项</strong>漫画书架</p>
-      <p className={muted}>确认后将使用 KXO 下载额度，检查通过后发布到 Komga 并自动同步到 Suwayomi 收藏。</p>
+      <p className={muted}>确认后将使用 KXO 下载额度，检查通过后无损 CBZ 入库到 Suwayomi 高清本地书架。</p>
       {warning && <p role="alert">{warning}</p>}
       <p className="flex justify-between">预计大小<span>{size(chosen)}</span></p>
-      <p className={muted}>{remainingBytes == null ? '剩余额度未知' : `剩余额度 ${(remainingBytes / 1024 ** 2).toFixed(1)} MB`} · EPUB</p>
+      <p className={muted}>{remainingBytes == null ? '剩余额度未知' : `剩余额度 ${(remainingBytes / 1024 ** 2).toFixed(1)} MB`} · 无损 CBZ</p>
       {upgrade && <p role="alert">仅升级{upgrade.label}。无法保护阅读进度、书签或批注时，将保留原件并停止替换。</p>}
       {tooMany && <p role="alert">每次最多选择 200 项，请分批提交。</p>}
       {error && <p role="alert" className="text-destructive">{error}</p>}
