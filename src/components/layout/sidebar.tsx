@@ -11,6 +11,7 @@ import {
   Search,
   Settings,
   SquareCheckBig,
+  Tv,
   Users,
   Zap,
 } from 'lucide-react'
@@ -43,6 +44,7 @@ const adminPrimaryItems: NavigationItem[] = [
   { icon: LibraryBig, label: '媒体库', to: '/media-library' },
   { icon: BookOpen, label: '书库管理', to: '/books' },
   { icon: CalendarDays, label: '动漫追更', to: '/anime-follow' },
+  { icon: Tv, label: '电视剧追更', to: '/tv-follow' },
 ]
 
 const secondaryItems: NavigationItem[] = [

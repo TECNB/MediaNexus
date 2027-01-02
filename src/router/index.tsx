@@ -9,6 +9,7 @@ import { AdminLayout } from '@/layouts/admin-layout'
 import { LoginPage, RegisterPage } from '@/pages/auth'
 import { DashboardPage } from '@/pages/dashboard'
 import { AnimeFollowPage } from '@/pages/anime-follow'
+import { TvFollowPage } from '@/pages/tv-follow'
 import { BooksPage } from '@/pages/books'
 import { EmbyWatchRankingsPage } from '@/pages/emby-watch-rankings'
 import { DocsPage } from '@/pages/docs'
@@ -71,6 +72,7 @@ export const router = createBrowserRouter([
         ),
       },
       { path: 'anime-follow', element: <ProtectedRoute requiredRole="ADMIN"><AnimeFollowPage /></ProtectedRoute> },
+      { path: 'tv-follow', element: <ProtectedRoute requiredRole="ADMIN"><TvFollowPage /></ProtectedRoute> },
       { path: 'books/:section?', element: <ProtectedRoute requiredRole="ADMIN"><BooksPage /></ProtectedRoute> },
       { path: 'books/tasks/:taskId', element: <ProtectedRoute requiredRole="ADMIN"><BooksPage /></ProtectedRoute> },
       { path: 'resources', element: <ResourceSearchPage /> },
